@@ -1,5 +1,7 @@
 package net.ronm19.wolfism.entity.custom;
 
+import net.ronm19.wolfism.staff.StaffAbility;
+
 import net.ronm19.wolfism.vfx.WolfVfx;
 
 import com.google.common.collect.ImmutableList;
@@ -1264,5 +1266,37 @@ public final class VampireWolf extends AbstractWolfismWolf {
             this.position = position;
             this.targetId = targetId;
         }
+    }
+
+    // Manual Staff intents share existing state; automatic AI remains active.
+
+    @Override
+    public java.util.List<StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return java.util.List.of();
+        LivingEntity target = getTarget();
+        boolean valid = target != null && target.level() == level && isValidVampireCombatTarget(target) && canUseVampireCombat();
+        int hostiles = getBrain().getMemory(ModMemoryModuleTypes.VAMPIRE_HOSTILE_COUNT.get()).orElse(0);
+        boolean vulnerable = getBrain().getMemory(ModMemoryModuleTypes.VAMPIRE_VULNERABLE_FAMILY.get()).orElse(null) != null;
+        return java.util.List.of(
+            StaffAbility.attempted("vampires_rage", "Vampire's Rage", "Escalate against a distant or heavy current enemy, or when injured.",
+                rageCooldownTicks, rageTicks <= 0 && valid && (distanceTo(target) >= 8 || getHealth() / getMaxHealth() <= .66F || target.getMaxHealth() >= 60),
+                "Needs a current enemy and distance, injury or a heavy-target trigger.", () -> { startVampiresRage(level); return rageTicks > 0; }),
+            StaffAbility.attempted("blood_projectile", "Blood Projectile", "Strike the current airborne threat using the existing blood projectile.",
+                bloodProjectileCooldownTicks, valid && isValidBloodProjectileTarget(target)
+                        && getBrain().getMemory(ModMemoryModuleTypes.VAMPIRE_FLYING_TARGET.get()).orElse(null) == target,
+                "Needs the current enemy to be the detected airborne target.", () -> { launchBloodProjectile(level, target); return bloodProjectileCooldownTicks > 0; }),
+            StaffAbility.attempted("vampire_charm", "Vampire Charm", "Disable the current eligible threat under existing family-pressure conditions.",
+                charmCooldownTicks, charmTicks <= 0 && valid && canCharm(target) && (hasFamilyDefenseEmergency() || vulnerable || hostiles >= 3),
+                "Needs a charmable current enemy and family or crowd pressure.", () -> { startCharm(level, target); return charmTicks > 0; }),
+            StaffAbility.attempted("vampires_protection", "Vampire's Protection", "Support endangered family while weakening nearby threats.",
+                protectionCooldownTicks, canUseVampireCombat() && hostiles >= 2 && (hasFamilyDefenseEmergency() || vulnerable),
+                "Needs endangered family and at least two observed threats.", () -> { castVampiresProtection(level); return protectionCooldownTicks > 0; }),
+            StaffAbility.attempted("vampire_charge", "Vampire Charge", "Pursue the current escaping or distant enemy with the existing charge.",
+                chargeCooldownTicks, chargeTicks <= 0 && valid && shouldCharge(target), "Needs an eligible current enemy escaping or far enough away.",
+                () -> { startVampireCharge(level, target); return chargeTicks > 0; }),
+            StaffAbility.attempted("rain_of_blood", "Rain of Blood", "Create the existing ultimate around the current enemy or Vampire's position.",
+                rainCooldownTicks, rainTicks <= 0 && canUseVampireCombat() && hostiles >= 4,
+                "Needs four observed threats and no active rain.", () -> { startRainOfBlood(level, target); return rainTicks > 0; }),
+            StaffAbility.passive("bloody_fangs", "Bloody Fangs", "Feeding remains tied to real melee impacts and its existing cooldown."));
     }
 }

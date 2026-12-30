@@ -822,4 +822,37 @@ public final class ShadowWolf extends AbstractWolfismWolf {
         boolean night = level instanceof Level actual && actual.isDarkOutside();
         return night && level.getBlockState(pos.below()).is(BlockTags.WOLVES_SPAWNABLE_ON);
     }
+
+    /** Manual menu activation shares existing cooldowns and eligibility; automatic AI is unchanged. */
+    @Override
+    public java.util.List<net.ronm19.wolfism.staff.StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return super.wolfStaffAbilities();
+        LivingEntity primary = this.getPrimaryShadowTarget();
+        boolean available = this.canUseActiveShadowAbility();
+        boolean valid = primary != null && !(primary instanceof Creeper) && this.isValidShadowCombatTarget(primary);
+        boolean dash = available && valid && !this.isDashTargetReservedByPack(primary)
+                && this.distanceToSqr(primary) >= VOID_DASH_MIN_RANGE * VOID_DASH_MIN_RANGE
+                && this.distanceToSqr(primary) <= VOID_DASH_MAX_RANGE * VOID_DASH_MAX_RANGE;
+        boolean blades = available && (primary != null && this.distanceToSqr(primary) <= 36.0D
+                || this.findShadowThreats(this.position(), 6.0D, primary).size() >= 2);
+        java.util.List<LivingEntity> veilThreats = this.findShadowThreats(this.position(), 10.0D, primary);
+        boolean veil = available && !this.hasPackActiveDuskVeil()
+                && (veilThreats.size() >= 2 || this.hasFamilyDefenseEmergency() && !veilThreats.isEmpty());
+        boolean assassin = available && valid && !this.hasPackActiveShadowAssassin()
+                && (primary.getMaxHealth() >= 60.0F || this.findShadowThreats(this.position(), 12.0D, primary).size() >= 3);
+        return java.util.List.of(
+                net.ronm19.wolfism.staff.StaffAbility.attempted("void_dash", "Void Dash", "Use the existing safe-position shadow dash and strike.",
+                        Math.max(this.abilityLockoutTicks, this.getBrain().getMemory(ModMemoryModuleTypes.SHADOW_VOID_DASH_COOLDOWN.get()).orElse(0)),
+                        dash, "Needs a valid target in dash range, no pack reservation and no active long-form ability; safety is checked on use.", () -> this.tryVoidDash(level)),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("shadow_blades", "Shadow Blades", "Start the existing orbiting close-range blades.",
+                        Math.max(this.abilityLockoutTicks, this.getBrain().getMemory(ModMemoryModuleTypes.SHADOW_BLADES_COOLDOWN.get()).orElse(0)),
+                        blades, "Needs a nearby current threat or at least two close threats, with no active long-form ability.", () -> this.tryStartShadowBlades(level)),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("dusk_veil", "Dusk Veil", "Create the existing battlefield-control field.",
+                        Math.max(this.abilityLockoutTicks, this.getBrain().getMemory(ModMemoryModuleTypes.SHADOW_DUSK_VEIL_COOLDOWN.get()).orElse(0)),
+                        veil, "Needs multiple threats or a family emergency, with no active pack veil or conflicting ability.", () -> this.tryStartDuskVeil(level)),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("shadow_assassin", "Shadow Assassin", "Start the existing multi-strike ultimate.",
+                        Math.max(this.abilityLockoutTicks, this.getBrain().getMemory(ModMemoryModuleTypes.SHADOW_ASSASSIN_COOLDOWN.get()).orElse(0)),
+                        assassin, "Needs a valid heavyweight target or several threats, with no active pack Assassin or conflicting ability.", () -> this.tryStartShadowAssassin(level)),
+                net.ronm19.wolfism.staff.StaffAbility.passive("shadow_step", "Shadow Step", "Existing ambient shadow movement remains automatic."));
+    }
 }

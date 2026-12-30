@@ -2680,4 +2680,27 @@ public final class PhantomWolf extends AbstractWolfismWolf {
                                     this.distance * Mth.sin(this.angle)));
         }
     }
+
+    /** Manual menu activation shares the existing AI ability state and requirements. */
+    @Override
+    public java.util.List<net.ronm19.wolfism.staff.StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return super.wolfStaffAbilities();
+        LivingEntity target = this.getTarget();
+        boolean valid = target != null && this.isValidPhantomCombatTarget(target) && this.canUsePhantomCombatFlight();
+        boolean free = !this.isSkyHunterActive();
+        boolean screech = valid && free && !level.isBrightOutside()
+                && level.getEntitiesOfClass(LivingEntity.class,
+                        target.getBoundingBox().inflate(PHANTOM_SCREECH_RADIUS, 4.5D, PHANTOM_SCREECH_RADIUS),
+                        this::isValidPhantomCombatTarget).size() >= 2;
+        boolean hunter = valid && free && (!target.onGround() || target.getMaxHealth() >= 30.0F);
+        return java.util.List.of(
+                net.ronm19.wolfism.staff.StaffAbility.attempted("phantom_screech", "Phantom Screech", "Use the existing nighttime battlefield suppression.",
+                        Math.max(this.abilityLockoutTicks, this.getBrain().getMemory(ModMemoryModuleTypes.PHANTOM_SCREECH_COOLDOWN.get()).orElse(0)),
+                        screech, "Needs night, a valid combat target and at least two threats around the fight; no active Sky Hunter.", () -> this.tryPhantomScreech(level)),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("sky_hunter", "Sky Hunter", "Use the existing aerial-hunt combat state.",
+                        Math.max(this.abilityLockoutTicks, this.getBrain().getMemory(ModMemoryModuleTypes.PHANTOM_SKY_HUNTER_COOLDOWN.get()).orElse(0)),
+                        hunter, "Needs a valid airborne or heavyweight combat target and no active Sky Hunter.", () -> this.trySkyHunter(level)),
+                net.ronm19.wolfism.staff.StaffAbility.passive("phantom_impacts", "Phantom Dive and Phasing Bite", "The existing dive, bite and sweep effects resolve only after a real physical swoop impact, using their original cooldowns."),
+                net.ronm19.wolfism.staff.StaffAbility.passive("eye_in_the_sky", "Eye in the Sky", "Airborne awareness and threat marking remain automatic."));
+    }
 }

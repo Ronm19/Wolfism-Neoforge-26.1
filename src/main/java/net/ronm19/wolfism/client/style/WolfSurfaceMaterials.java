@@ -11,6 +11,7 @@ import net.minecraft.resources.Identifier;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent;
 import net.ronm19.wolfism.Wolfism;
 
@@ -52,8 +53,19 @@ public final class WolfSurfaceMaterials {
         for (String name : species.split(" ")) SPECIES.put(name, material);
     }
 
+    /**
+     * Iris owns the entity shader pipeline, and cannot necessarily route
+     * Wolfism's extra fragment sampler through a shader pack. Use the original
+     * vanilla model render type whenever Iris (or Oculus) is installed.
+     * This is deliberately conservative, even with shaders toggled off.
+     */
+    private static boolean useVanillaSurface() {
+        return ModList.get().isLoaded("iris") || ModList.get().isLoaded("oculus");
+    }
+
     @SubscribeEvent
     public static void register(RegisterRenderPipelinesEvent event) {
+        if (useVanillaSurface()) return;
         for (Material material : Material.values()) {
             for (int layout = 0; layout < 4; layout++) {
                 boolean baby = (layout & 1) != 0;
@@ -79,7 +91,7 @@ public final class WolfSurfaceMaterials {
     }
 
     public static boolean accepts(Identifier texture) {
-        return texture.getNamespace().equals(Wolfism.MOD_ID)
+        return !useVanillaSurface() && texture.getNamespace().equals(Wolfism.MOD_ID)
                 && texture.getPath().startsWith("textures/entity/wolf/");
     }
 

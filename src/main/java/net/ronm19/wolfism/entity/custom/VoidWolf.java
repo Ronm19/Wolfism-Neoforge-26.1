@@ -1,5 +1,7 @@
 package net.ronm19.wolfism.entity.custom;
 
+import net.ronm19.wolfism.staff.StaffAbility;
+
 import net.ronm19.wolfism.vfx.WolfVfx;
 
 import com.google.common.collect.ImmutableList;
@@ -2071,5 +2073,34 @@ public final class VoidWolf extends AbstractWolfismWolf {
             this.position = position;
             this.targetId = targetId;
         }
+    }
+
+    // Manual Staff intents share existing state; automatic AI remains active.
+
+    @Override
+    public java.util.List<StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return java.util.List.of();
+        LivingEntity target = getTarget();
+        boolean valid = target != null && target.level() == level && isPotentialVoidThreat(target);
+        java.util.List<LivingEntity> eyeThreats = findEyeThreats(level);
+        boolean eye = eyeThreats.size() >= 4 || eyeThreats.stream().anyMatch(t -> t.getMaxHealth() >= 60) || hasCombatFamilyEmergency(level, 18);
+        boolean shot = valid && findPriorityThreat(level, 20) == target && getSensing().hasLineOfSight(target)
+                && distanceToSqr(target) >= QUICK_VOID_SHOT_MIN_RANGE_SQR && distanceToSqr(target) <= QUICK_VOID_SHOT_MAX_RANGE_SQR;
+        boolean blink = valid && distanceToSqr(target) >= BLINK_MIN_RANGE * BLINK_MIN_RANGE
+                && distanceToSqr(target) <= BLINK_MAX_RANGE * BLINK_MAX_RANGE;
+        return java.util.List.of(
+            StaffAbility.attempted("void_cataclysm", "Void Cataclysm", "Raise the existing defensive field when enemies or a family emergency warrant it.",
+                voidCataclysmCooldownTicks, voidCataclysmTicks <= 0 && eyeOfVoidTicks <= 0
+                        && (findThreats(level, position(), VOID_CATACLYSM_RADIUS).size() >= 3 || hasCombatFamilyEmergency(level, VOID_CATACLYSM_RADIUS)),
+                "Needs three nearby threats or a combat family emergency, with no active field.", () -> tryStartVoidCataclysm(level)),
+            StaffAbility.attempted("blink", "Blink", "Reposition against the current enemy using the existing safe-landing search; safety is checked on activation.",
+                blinkCooldownTicks, eyeOfVoidTicks <= 0 && blink, "Needs a current enemy in Blink range and no active Eye of Void.", () -> tryBlink(level)),
+            StaffAbility.attempted("quick_void_shot", "Quick Void Shot", "Fire the existing shot when the current enemy is also Void's highest-priority nearby threat.",
+                quickVoidShotCooldownTicks, quickVoidShot == null && eyeOfVoidTicks <= 0 && shot,
+                "Needs a visible current priority threat in shot range and no active shot or Eye.", () -> tryQuickVoidShot(level)),
+            StaffAbility.attempted("eye_of_void", "Eye of Void", "Use the existing ultimate; nearby wild Void wolves and active fields still block activation.",
+                eyeOfVoidCooldownTicks, eyeOfVoidTicks <= 0 && voidCataclysmTicks <= 0 && !hasNearbyWildVoidWolf(level) && eye,
+                "Needs a major battle or family emergency, no nearby wild Void wolf and no active field.", () -> tryStartEyeOfVoid(level)),
+            StaffAbility.passive("void_recall", "Void Recall and Abyssal Command", "Existing family rescue, recall and command pulses continue automatically."));
     }
 }

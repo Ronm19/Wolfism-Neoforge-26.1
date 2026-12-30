@@ -488,4 +488,20 @@ public final class HuskWolf extends AbstractWolfismWolf {
         // gate: he is allowed to exist in the desert during the day.
         return true;
     }
+
+    /** Manual menu adapter; original automatic methods remain unchanged. */
+    @Override
+    public java.util.List<net.ronm19.wolfism.staff.StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return super.wolfStaffAbilities();
+        return java.util.List.of(
+                net.ronm19.wolfism.staff.StaffAbility.attempted("sandstorm_call", "Sandstorm Call", "Use the existing sand-based crowd control.",
+                        Math.max(this.abilityLockoutTicks, this.getBrain().getMemory(ModMemoryModuleTypes.HUSK_SANDSTORM_COOLDOWN.get()).orElse(0)),
+                        this.getHostilesInRange(level, SANDSTORM_RADIUS).size() >= 2,
+                        "Needs at least two valid nearby hostile threats.", () -> this.trySandstormCall(level)),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("drying_howl", "Drying Howl", "Use the existing hunger and weakness howl.",
+                        Math.max(this.abilityLockoutTicks, this.getBrain().getMemory(ModMemoryModuleTypes.HUSK_DRYING_HOWL_COOLDOWN.get()).orElse(0)),
+                        !this.getHostilesInRange(level, DRYING_HOWL_RADIUS).isEmpty(),
+                        "Needs a valid nearby hostile threat.", () -> this.tryDryingHowl(level)),
+                net.ronm19.wolfism.staff.StaffAbility.passive("husk_reactions", "Desert Physiology and Bite", "The existing environmental defenses and bite effects remain automatic."));
+    }
 }

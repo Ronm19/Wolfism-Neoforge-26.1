@@ -1,5 +1,7 @@
 package net.ronm19.wolfism.entity.custom;
 
+import net.ronm19.wolfism.staff.StaffAbility;
+
 import net.ronm19.wolfism.vfx.WolfVfx;
 
 import com.google.common.collect.ImmutableList;
@@ -1435,5 +1437,31 @@ public final class DemonWolf extends AbstractWolfismWolf {
 
     public int getHellTicks() {
         return this.hellTicks;
+    }
+
+    // Manual Staff intents share existing state; automatic AI remains active.
+
+    @Override
+    public java.util.List<StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return java.util.List.of();
+        LivingEntity target = getTarget();
+        boolean valid = target != null && target.level() == level && isRelevantDemonThreat(target);
+        java.util.List<LivingEntity> curseThreats = findDemonThreats(level, CURSE_RADIUS).stream().filter(t -> !isCharmed(t)).toList();
+        java.util.List<LivingEntity> hellThreats = findDemonThreats(level, HELL_RADIUS).stream().filter(t -> !isCharmed(t)).toList();
+        boolean curse = !curseThreats.isEmpty() && (curseThreats.size() >= 2 || valid
+                && distanceToSqr(target) <= CURSE_RADIUS * CURSE_RADIUS && target.getMaxHealth() >= 40);
+        boolean hell = !hellThreats.isEmpty() && (hellThreats.size() >= 4
+                || hellThreats.size() >= 2 && hellThreats.stream().anyMatch(this::isTargetingProtectedFamily)
+                || valid && distanceToSqr(target) <= HELL_RADIUS * HELL_RADIUS && target.getMaxHealth() >= 60);
+        boolean rush = valid && (isCursed(target) && distanceToSqr(target) >= 9
+                || distanceToSqr(target) >= 20.25 || target.getMaxHealth() >= 40);
+        return java.util.List.of(
+            StaffAbility.attempted("curse_of_the_demon", "Curse of the Demon", "Curse nearby uncharmed threats, sharing the existing ability lockout.",
+                Math.max(curseCooldownTicks, abilityLockoutTicks), curse, "Needs two uncharmed threats or a nearby dangerous current enemy.", () -> tryCurseOfTheDemon(level)),
+            StaffAbility.attempted("demon_rush", "Demon Rush", "Pursue the current enemy using the existing rush state and cooldown.",
+                Math.max(rushCooldownTicks, abilityLockoutTicks), rushTicks <= 0 && rush, "Needs a distant, cursed or dangerous current enemy.", () -> tryStartDemonRush(level)),
+            StaffAbility.attempted("hell_on_earth", "Hell on Earth", "Establish the existing territory ultimate when the battle warrants it.",
+                Math.max(hellCooldownTicks, abilityLockoutTicks), hellTicks <= 0 && hell, "Needs a crowd, family emergency or nearby heavy enemy.", () -> tryStartHellOnEarth(level)),
+            StaffAbility.passive("demon_charm", "Demon Charm", "Passive control continues independently through the existing Demon AI."));
     }
 }

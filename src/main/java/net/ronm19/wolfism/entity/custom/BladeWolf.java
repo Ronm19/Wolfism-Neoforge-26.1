@@ -1,5 +1,7 @@
 package net.ronm19.wolfism.entity.custom;
 
+import net.ronm19.wolfism.staff.StaffAbility;
+
 import net.ronm19.wolfism.vfx.WolfVfx;
 
 import com.google.common.collect.ImmutableList;
@@ -3137,5 +3139,35 @@ public final class BladeWolf extends AbstractWolfismWolf {
             this.targetId =
                     targetId;
         }
+    }
+
+    // Manual Staff intents share existing state; automatic AI remains active.
+
+    @Override
+    public java.util.List<StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return java.util.List.of();
+        LivingEntity target = this.getTarget();
+        int clustered = getBrain().getMemory(ModMemoryModuleTypes.BLADE_CLUSTERED_COUNT.get()).orElse(0);
+        int hostiles = getBrain().getMemory(ModMemoryModuleTypes.BLADE_HOSTILE_COUNT.get()).orElse(0);
+        boolean charge = target != null && target.level() == level && isValidBladeSpecialThreat(target)
+                && hasLineOfSight(target) && distanceToSqr(target) >= BLADE_CHARGE_MIN_RANGE * BLADE_CHARGE_MIN_RANGE
+                && distanceToSqr(target) <= BLADE_CHARGE_MAX_RANGE * BLADE_CHARGE_MAX_RANGE;
+        return java.util.List.of(
+            StaffAbility.attempted("sword_enhancement", "Sword Enhancement", "Strengthen sweeping melee during a clustered fight.",
+                swordEnhancementCooldownTicks, swordEnhancementTicks <= 0 && clustered >= 3, "Needs three clustered enemies and no active enhancement.", () -> startSwordEnhancement(level)),
+            StaffAbility.attempted("blade_charm", "Blade Charm", "Inspire family using the existing recipient-scaled cooldown.",
+                bladeCharmCooldownTicks, bladeCharmTicks <= 0 && hostiles >= 2 && getNearbyBladeFamily(level, BLADE_CHARM_RADIUS).size() >= 2,
+                "Needs two nearby family members and two observed enemies.", () -> startBladeCharm(level)),
+            StaffAbility.attempted("blade_charge", "Blade Charge", "Close the gap to the current combat target.",
+                bladeChargeCooldownTicks, bladeChargeTicks <= 0 && charge, "Needs a visible current enemy within charge range.", () -> tryStartBladeCharge(level, target)),
+            StaffAbility.attempted("dancing_swords", "Dancing Swords", "Summon the existing sword guard and strikes.",
+                dancingSwordsCooldownTicks, dancingSwordsTicks <= 0 && rainOfSwordsTicks <= 0 && clustered >= 3
+                        && getNearbyBladeSpecialThreats(level, DANCING_TARGET_RANGE).size() >= 2,
+                "Needs a clustered fight and no active sword formation.", () -> startDancingSwords(level)),
+            StaffAbility.attempted("rain_of_swords", "Rain of Swords", "Unleash the existing ultimate against seven valid threats.",
+                rainOfSwordsCooldownTicks, rainOfSwordsTicks <= 0 && dancingSwordsTicks <= 0
+                        && getNearbyBladeSpecialThreats(level, RAIN_OF_SWORDS_RANGE).size() >= 7,
+                "Needs seven valid nearby threats and no active sword formation.",
+                () -> startRainOfSwords(level, getNearbyBladeSpecialThreats(level, RAIN_OF_SWORDS_RANGE))));
     }
 }

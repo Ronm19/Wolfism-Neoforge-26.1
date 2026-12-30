@@ -1,5 +1,7 @@
 package net.ronm19.wolfism.entity.custom;
 
+import net.ronm19.wolfism.staff.StaffAbility;
+
 import net.ronm19.wolfism.vfx.WolfVfx;
 
 import com.google.common.collect.ImmutableList;
@@ -1772,5 +1774,34 @@ public final class ToxicWolf extends AbstractWolfismWolf {
             this.center = center;
             this.targetId = targetId;
         }
+    }
+
+    // Manual Staff intents share existing state; automatic AI remains active.
+
+    @Override
+    public java.util.List<StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return java.util.List.of();
+        LivingEntity target = getTarget();
+        boolean valid = target != null && target.level() == level && isValidToxicThreat(target);
+        int hostiles = getBrain().getMemory(ModMemoryModuleTypes.TOXIC_HOSTILE_COUNT.get()).orElse(0);
+        boolean area = valid && hostiles >= 3 && countThreatsAround(level, target.position(), RADIATION_AREA_RADIUS) >= 3
+                && findFamilySafeZoneCenter(level, target.position(), 5) != null;
+        return java.util.List.of(
+            StaffAbility.attempted("reactive_eye", "Reactive Eye", "Launch existing ranged suppression at the current target, retaining long-range threat checks.",
+                radioactiveProjectileCooldownTicks, valid && canUseReactiveEyeAgainst(target), "Needs a visible current target within its permitted suppression range.", () -> tryRadioactiveProjectile(level, target)),
+            StaffAbility.attempted("radiation_area", "Radiation Area", "Place the existing field around the current enemy only where family safety permits it.",
+                radiationAreaCooldownTicks, radiationAreaTicks <= 0 && radioactiveRainTicks <= 0 && area,
+                "Needs three clustered enemies and a family-safe field position.", () -> startRadiationArea(level, target.position())),
+            StaffAbility.attempted("radioactive_surge", "Radioactive Surge", "Enhance existing contamination during sustained pressure.",
+                radioactiveSurgeCooldownTicks, radioactiveSurgeTicks <= 0 && radioactiveRainTicks <= 0
+                        && (hostiles >= 3 || countMeaningfullyExposedTargets() >= 2 || hostiles >= 2 && getHealth() <= getMaxHealth() * .65F),
+                "Needs crowd pressure, existing exposure or injury with multiple enemies.", () -> startRadioactiveSurge(level)),
+            StaffAbility.attempted("radioactive_rain", "Radioactive Rain", "Use the existing ultimate against a large force; safe cloud placements are rechecked at activation.",
+                radioactiveRainCooldownTicks, radioactiveRainTicks <= 0 && hostiles >= 5 && countThreatsAround(level, position(), 16) >= 5
+                        && findRadioactiveRainTargets(level).size() >= 3
+                        && findRadioactiveRainTargets(level).stream()
+                                .filter(t -> findFamilySafeCloudCenter(level, t.position(), 4.5D) != null).limit(2).count() >= 2,
+                "Needs five nearby threats and enough family-safe cloud targets.", () -> startRadioactiveRain(level)),
+            StaffAbility.passive("toxic_exposure", "Toxic Exposure", "Exposure accumulation and existing environmental reactions remain automatic."));
     }
 }

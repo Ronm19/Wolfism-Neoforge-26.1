@@ -1,5 +1,7 @@
 package net.ronm19.wolfism.entity.custom;
 
+import net.ronm19.wolfism.staff.StaffAbility;
+
 import net.ronm19.wolfism.vfx.WolfVfx;
 
 import java.time.LocalDate;
@@ -760,4 +762,35 @@ public final class FireworkWolf extends AbstractWolfismHolidayWolf {
         this.finaleMarkers.clear();
         this.entityData.set(DATA_FIREWORK_ACTIVE, false);
     }
+    // Manual Staff requests reuse the normal ability lifecycle; automatic AI remains unchanged.
+
+    @Override
+    public java.util.List<StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return java.util.List.of();
+        LivingEntity target = this.getTarget();
+        boolean ready = this.canUseActiveWolfismAbility() && this.canUseFireworkCombat();
+        boolean fieldReady = ready && this.grandFinaleTicks <= 0;
+        int hostiles = this.getBrain().getMemory(ModMemoryModuleTypes.FIREWORK_HOSTILE_COUNT.get()).orElse(0);
+        int cluster = this.getBrain().getMemory(ModMemoryModuleTypes.FIREWORK_CLUSTER_SIZE.get()).orElse(0);
+        String active = this.grandFinaleTicks > 0 ? "Grand Finale is already active. " : "";
+        return java.util.List.of(
+                StaffAbility.attempted("firework_charge", "Firework Charge", "Charge the current combat target using the normal launch and impact sequence.",
+                        this.chargeCooldown, ready && this.canStartFireworkCharge(target),
+                        "Requires a visible hostile combat target 6-20 blocks away and no current charge.",
+                        () -> this.tryStartFireworkCharge(target)),
+                StaffAbility.attempted("rocket_leap", "Rocket Leap", "Leap toward the current combat target with the existing fall protection.",
+                        this.leapCooldown, ready && this.canStartRocketLeap(target),
+                        "Requires ground contact, no charge, and a hostile target 4-18 blocks away that is elevated or while Charge is cooling down.",
+                        () -> this.tryStartRocketLeap(target)),
+                StaffAbility.action("firecracker_burst", "Firecracker Burst", "Use the existing controlled blasts against clustered threats.",
+                        this.firecrackerCooldown, fieldReady && cluster >= 2,
+                        active + "Requires a sensed cluster of at least two threats.", () -> this.startFirecrackerBurst(level)),
+                StaffAbility.action("grand_finale", "Grand Finale", "Start the original staged finale; markers and impacts follow their normal timing.",
+                        this.grandFinaleCooldown, fieldReady && (hostiles >= 5 || cluster >= 4),
+                        active + "Requires five sensed threats or a cluster of four.", () -> this.startGrandFinale(level)),
+                StaffAbility.passive("celebration_field", "Celebration Field", "The family field continues automatically while real threats are nearby."),
+                StaffAbility.passive("spark_trail", "Spark Trail", "Charge trails, impacts, and rocket fall protection remain part of their existing movement actions."),
+                StaffAbility.passive("holiday_recovery", "Holiday Recovery", "Lethal protection and recovery remain automatic; the Staff cannot start or skip recovery."));
+    }
+
 }

@@ -1,5 +1,7 @@
 package net.ronm19.wolfism.entity.custom;
 
+import net.ronm19.wolfism.staff.StaffAbility;
+
 import net.ronm19.wolfism.vfx.WolfVfx;
 
 import java.util.ArrayList;
@@ -1032,5 +1034,40 @@ public final class BlazeWolf extends AbstractWolfismWolf {
         blazeChargeDirection = Vec3.ZERO;
         combatHeatTicks = 0;
         this.setSprinting(false);
+    }
+
+    // Manual Staff intents share existing state; automatic AI remains active.
+
+    @Override
+    public java.util.List<StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return java.util.List.of();
+        LivingEntity target = this.getTarget();
+        boolean ranged = target != null && target.level() == level && canUseBlazeFireballAgainst(target);
+        int hostiles = getBrain().getMemory(ModMemoryModuleTypes.BLAZE_HOSTILE_COUNT.get()).orElse(0);
+        int cluster = getBrain().getMemory(ModMemoryModuleTypes.BLAZE_CLUSTER_SIZE.get()).orElse(0);
+        boolean close = target != null && target.level() == level && isValidBlazeCombatTarget(target)
+                && getBrain().getMemory(ModMemoryModuleTypes.BLAZE_CLOSE_THREAT.get()).orElse(null) == target;
+        return java.util.List.of(
+            StaffAbility.attempted("blaze_barrage", "Blaze Barrage", "Start the existing fireball sequence; projectiles retain family-safe lanes.",
+                barrageCooldownTicks, ranged && barrageShotsRemaining <= 0 && infernoTicks <= 0,
+                "Needs an eligible current enemy and no active barrage.", () -> { startBlazeBarrage(); return barrageShotsRemaining > 0; }),
+            StaffAbility.attempted("anger_of_fire", "Anger of Fire", "Escalate an established fight after building combat heat.",
+                angerCooldownTicks, ranged && angerTicks <= 0 && furyTicks <= 0 && infernoTicks <= 0 && combatHeatTicks >= 40,
+                "Needs an established ranged fight with enough combat heat.", () -> { startAngerOfFire(level); return angerTicks > 0; }),
+            StaffAbility.attempted("blazing_fury", "Blazing Fury", "Escalate against a crowd, injury or sustained Anger of Fire.",
+                furyCooldownTicks, ranged && furyTicks <= 0 && infernoTicks <= 0
+                        && (hostiles >= 3 || getHealth() <= getMaxHealth() * .62F || angerTicks > 0 && combatHeatTicks >= 100),
+                "Needs crowd pressure, injury or sustained anger; Inferno must be inactive.", () -> { startBlazingFury(level); return furyTicks > 0; }),
+            StaffAbility.attempted("inferno_barrage", "Inferno Barrage", "Use the existing ultimate during a sustained major battle.",
+                infernoCooldownTicks, ranged && infernoTicks <= 0 && combatHeatTicks >= 80
+                        && (hostiles >= 5 || cluster >= 4 || target.getMaxHealth() >= 100),
+                "Needs combat heat and a major enemy or crowd.", () -> { startInfernoBarrage(level); return infernoTicks > 0; }),
+            StaffAbility.attempted("fire_shield", "Fire Shield", "Intercept hostile fireballs using the existing shield.",
+                fireShieldCooldownTicks, fireShieldTicks <= 0
+                        && getBrain().getMemory(ModMemoryModuleTypes.BLAZE_INCOMING_FIREBALL_COUNT.get()).orElse(0) > 0,
+                "Needs incoming hostile fireballs and no active shield.", () -> { tryStartFireShield(level); return fireShieldTicks > 0; }),
+            StaffAbility.attempted("blaze_charge", "Blaze Charge", "Create space from the current close threat.",
+                blazeChargeCooldownTicks, blazeChargeTicks <= 0 && close, "Needs the current enemy to be the detected close threat.",
+                () -> { startBlazeCharge(level, target); return blazeChargeTicks > 0; }));
     }
 }

@@ -785,4 +785,21 @@ public final class DrownedWolf extends AbstractWolfismWaterAnimal {
     }
 
 
+
+    /** Manual menu adapter; original automatic methods remain unchanged. */
+    @Override
+    public java.util.List<net.ronm19.wolfism.staff.StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return super.wolfStaffAbilities();
+        LivingEntity target = this.getTarget();
+        boolean ready = this.isValidDrownedCombatTarget(target) && this.getSensing().hasLineOfSight(target)
+                && this.distanceTo(target) >= TRIDENT_MIN_RANGE && this.distanceTo(target) <= TRIDENT_MAX_RANGE;
+        return java.util.List.of(
+                net.ronm19.wolfism.staff.StaffAbility.attempted("trident_toss", "Trident Toss", "Launch the existing non-pickup combat trident.",
+                        this.getBrain().getMemory(ModMemoryModuleTypes.DROWNED_TRIDENT_COOLDOWN.get()).orElse(0),
+                        ready, "Needs a valid target in trident range and line of sight.",
+                        () -> { int before = this.getBrain().getMemory(ModMemoryModuleTypes.DROWNED_TRIDENT_COOLDOWN.get()).orElse(0);
+                            this.tryTridentToss(level); return this.getBrain().getMemory(ModMemoryModuleTypes.DROWNED_TRIDENT_COOLDOWN.get()).orElse(0) > before; }),
+                net.ronm19.wolfism.staff.StaffAbility.passive("ocean_vision", "Ocean Vision and Water Mobility", "Underwater awareness and amphibious movement remain automatic."),
+                net.ronm19.wolfism.staff.StaffAbility.passive("drown_others", "Drown Others", "The existing drowning consequence triggers on eligible successful bites, with its original cooldown."));
+    }
 }

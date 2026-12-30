@@ -80,6 +80,7 @@ public final class ModModelProvider extends ModelProvider {
         itemModels.generateFlatItem(ModItems.FIREWORK_WOLF_SPAWN_EGG.get(), ModelTemplates.FLAT_ITEM);
         itemModels.generateFlatItem(ModItems.CREATOR_WOLF_SPAWN_EGG.get(), ModelTemplates.FLAT_ITEM);
 
+        itemModels.generateFlatItem(ModItems.WOLF_CODEX.get(), ModelTemplates.FLAT_ITEM);
         generateWolfStaffModels(itemModels);
     }
     /**

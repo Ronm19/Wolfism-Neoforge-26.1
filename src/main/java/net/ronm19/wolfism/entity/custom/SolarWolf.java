@@ -719,4 +719,36 @@ public final class SolarWolf extends AbstractWolfismWolf {
                 && level.canSeeSky(pos)
                 && isBrightEnoughToSpawn(level, pos);
     }
+
+    /** Manual requests reuse the existing AI readiness predicates and activation paths. */
+    @Override
+    public java.util.List<net.ronm19.wolfism.staff.StaffAbility> wolfStaffAbilities() {
+        return java.util.List.of(
+                net.ronm19.wolfism.staff.StaffAbility.attempted("solar_flare", "Solar Flare",
+                        "Release the existing blinding close-range flare.",
+                        this.getBrain().getMemory(ModMemoryModuleTypes.SOLAR_FLARE_COOLDOWN.get()).orElse(0),
+                        this.canStartSolarFlare(), "Needs nearby combat threats and no active dash or ascension.",
+                        () -> this.performSolarFlare()),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("sunbeam", "Sunbeam",
+                        "Fire the existing solar beam at the current enemy.",
+                        this.getBrain().getMemory(ModMemoryModuleTypes.SOLAR_SUNBEAM_COOLDOWN.get()).orElse(0),
+                        this.canStartSunbeamAgainst(this.getTarget())
+                        && !this.isWolfStaffGoalRunning(net.ronm19.wolfism.entity.ai.goal.SolarSunbeamGoal.class)
+                        && this.canAdmitWolfStaffGoal(net.ronm19.wolfism.entity.ai.goal.SolarSunbeamGoal.class), "Needs a valid target in beam range and line of sight, without a pack reservation. Also unavailable while already aiming/charging or while a higher-priority movement owns its controls.",
+                        () -> this.startWolfStaffGoal(net.ronm19.wolfism.entity.ai.goal.SolarSunbeamGoal.class)),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("celestial_dash", "Celestial Dash",
+                        "Dash toward the existing valid combat target.",
+                        this.getBrain().getMemory(ModMemoryModuleTypes.SOLAR_DASH_COOLDOWN.get()).orElse(0),
+                        this.canStartCelestialDashAgainst(this.getTarget())
+                        && !this.isWolfStaffGoalRunning(net.ronm19.wolfism.entity.ai.goal.SolarCelestialDashGoal.class)
+                        && this.canAdmitWolfStaffGoal(net.ronm19.wolfism.entity.ai.goal.SolarCelestialDashGoal.class), "Needs a valid target in dash range and no active dash or ascension. Also unavailable while already aiming/charging or while a higher-priority movement owns its controls.",
+                        () -> this.startWolfStaffGoal(net.ronm19.wolfism.entity.ai.goal.SolarCelestialDashGoal.class)),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("solar_ascension", "Solar Ascension",
+                        "Start the existing major solar combat ability.",
+                        this.getBrain().getMemory(ModMemoryModuleTypes.SOLAR_ASCENSION_COOLDOWN.get()).orElse(0),
+                        this.canStartSolarAscensionAgainst(this.getTarget())
+                        && !this.isWolfStaffGoalRunning(net.ronm19.wolfism.entity.ai.goal.SolarAscensionGoal.class)
+                        && this.canAdmitWolfStaffGoal(net.ronm19.wolfism.entity.ai.goal.SolarAscensionGoal.class), "Needs a valid target with multiple nearby threats or heavyweight health, and no conflicting ability. Also unavailable while already aiming/charging or while a higher-priority movement owns its controls.",
+                        () -> this.startWolfStaffGoal(net.ronm19.wolfism.entity.ai.goal.SolarAscensionGoal.class)));
+    }
 }

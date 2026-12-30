@@ -1,5 +1,7 @@
 package net.ronm19.wolfism.entity.custom;
 
+import net.ronm19.wolfism.staff.StaffAbility;
+
 import net.ronm19.wolfism.vfx.WolfVfx;
 
 import com.google.common.collect.ImmutableList;
@@ -1576,4 +1578,54 @@ public final class SalvaWolf extends AbstractWolfismWolf {
                 && this.isSalvaFamilyMember(wolf)
                 && !this.lastStandSpent.contains(wolf.getUUID());
     }
+    // Manual Staff requests reuse the normal ability lifecycle; automatic AI remains unchanged.
+
+    @Override
+    public java.util.List<StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return java.util.List.of();
+        boolean ready = this.canUseActiveWolfismAbility();
+        LivingEntity emergency = this.findHighestPriorityEmergency(level);
+        boolean emergencyValid = emergency != null && emergency.isAlive() && emergency.level() == level
+                && this.isSalvaFamilyMember(emergency);
+        boolean contact = emergencyValid && this.distanceToSqr(emergency) <= SAVING_GRACE_CONTACT_RANGE_SQR;
+        java.util.List<LivingEntity> sanctuaryFamily = this.findFamily(level, SANCTUARY_REGROUP_RADIUS);
+        long wounded = sanctuaryFamily.stream().filter(member -> this.healthRatio(member) <= 0.55F).count();
+        long sanctuaryCritical = sanctuaryFamily.stream().filter(member -> this.healthRatio(member) <= 0.35F).count();
+        boolean sanctuaryContext = wounded >= 2 || sanctuaryCritical >= 1 && this.findThreatsAround(level, this, 10.0D).size() >= 2;
+        boolean purifyContext = this.findFamily(level, PURIFY_RADIUS).stream().anyMatch(this::hasPurifiableEffect);
+        java.util.List<LivingEntity> ultimateFamily = this.findFamily(level, NO_ONE_LEFT_BEHIND_RADIUS);
+        long critical = ultimateFamily.stream().filter(member -> this.healthRatio(member) <= 0.40F).count();
+        LivingEntity owner = this.getOwner();
+        boolean ownerCollapse = owner != null && owner.isAlive()
+                && this.distanceToSqr(owner) <= NO_ONE_LEFT_BEHIND_RADIUS * NO_ONE_LEFT_BEHIND_RADIUS
+                && this.healthRatio(owner) <= 0.30F && this.findNearestThreatTo(level, owner, 8.0D) != null;
+        boolean ultimateContext = ownerCollapse || critical >= 2
+                || critical >= 1 && this.findThreatsAround(level, this, NO_ONE_LEFT_BEHIND_RADIUS).size() >= 4;
+        return java.util.List.of(
+                StaffAbility.attempted("saving_grace", "Saving Grace", "Give the original protection and regeneration package to the highest-priority emergency in contact range.",
+                        this.savingGraceCooldownTicks, ready && contact,
+                        "Requires the wolf's highest-priority family emergency within 3.4 blocks.",
+                        () -> this.performSavingGrace(level, emergency)),
+                StaffAbility.action("salvation_rush", "Salvation Rush", "Run the original rescue movement toward the highest-priority family emergency.",
+                        this.salvationRushCooldownTicks, ready && emergencyValid && this.salvationRushTicks <= 0
+                                && this.distanceToSqr(emergency) <= SALVATION_RUSH_RANGE * SALVATION_RUSH_RANGE
+                                && !(contact && this.savingGraceCooldownTicks <= 0),
+                        "Requires a family emergency within 24 blocks and no active rush. Use ready Saving Grace when already in contact range.",
+                        () -> this.startSalvationRush(level, emergency)),
+                StaffAbility.attempted("sanctuary", "Sanctuary", "Create the original healing and regrouping field.",
+                        this.sanctuaryCooldownTicks, ready && this.isTame() && this.sanctuaryTicks <= 0 && sanctuaryContext,
+                        "Requires two family members at 55% health or less, or critical family with two nearby threats; no active Sanctuary.",
+                        () -> this.tryStartSanctuary(level)),
+                StaffAbility.attempted("purifying_howl", "Purifying Howl", "Cleanse the same harmful effects from nearby family as the automatic ability.",
+                        this.purifyCooldownTicks, ready && this.isTame() && purifyContext,
+                        "Requires nearby family with a purifiable harmful effect.", () -> this.tryPurifyingHowl(level)),
+                StaffAbility.attempted("no_one_left_behind", "No One Left Behind", "Begin the original emergency family field, preserving its one-save-per-recipient rules.",
+                        this.noOneLeftBehindCooldownTicks, ready && this.isTame() && this.noOneLeftBehindTicks <= 0 && ultimateContext,
+                        "Requires a threatened owner at 30% health, two critical family members, or critical family facing four threats; no active ultimate.",
+                        () -> this.tryStartNoOneLeftBehind(level)),
+                StaffAbility.passive("salvation_sense", "Salvation Sense", "Emergency selection remains the wolf's existing live family-need assessment."),
+                StaffAbility.passive("guardians_bite", "Guardian's Bite", "The original protective bite remains tied to actual combat."),
+                StaffAbility.passive("last_stand", "Last Stand", "The active ultimate's lethal-save tokens trigger only on qualifying real damage, never a manual command."));
+    }
+
 }

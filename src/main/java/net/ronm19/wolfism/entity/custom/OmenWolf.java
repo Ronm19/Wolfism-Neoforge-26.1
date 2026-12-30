@@ -1449,4 +1449,32 @@ public final class OmenWolf extends AbstractWolfismWolf {
                 min,
                 Math.min(max, value));
     }
+
+    /** Manual menu activation shares existing cooldowns and eligibility; automatic AI is unchanged. */
+    @Override
+    public java.util.List<net.ronm19.wolfism.staff.StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return super.wolfStaffAbilities();
+        LivingEntity threat = this.getDevelopingThreat();
+        boolean valid = threat != null && threat.isAlive();
+        boolean raid = this.isOmenRaidActive();
+        int hostiles = this.getOmenHostileCount();
+        boolean premonition = valid && !this.isHarbingerActive() && this.premonitionTicks <= 0
+                && (raid || hostiles >= 2 || this.isThreatCommittedToFamily(threat));
+        boolean serious = valid && (raid || hostiles >= 6 || threat.getMaxHealth() >= 60.0F
+                || this.hasFamilyDefenseEmergency() && threat.getMaxHealth() >= 35.0F);
+        boolean harbinger = serious && this.harbingerTicks <= 0 && (raid || this.combatTicks >= 40);
+        boolean badOmen = hostiles >= 4 && level.getEntitiesOfClass(LivingEntity.class,
+                this.getBoundingBox().inflate(BAD_OMEN_RADIUS), this::isValidBadOmenVictim).size() >= 3;
+        return java.util.List.of(
+                net.ronm19.wolfism.staff.StaffAbility.attempted("premonition", "Premonition", "Use the existing predictive family-protection state.",
+                        Math.max(this.abilityLockoutTicks, this.premonitionCooldownTicks), premonition,
+                        "Needs a developing family threat, raid or multiple hostiles; no active prediction state.", () -> this.tryStartPremonition(level, threat)),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("bad_omen", "Bad Omen", "Apply the existing area misfortune to eligible threats.",
+                        Math.max(this.abilityLockoutTicks, this.badOmenCooldownTicks), badOmen,
+                        "Needs at least four sensed hostiles and three eligible victims within range.", () -> this.tryUseBadOmen(level)),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("harbinger", "Harbinger", "Use the existing major predictive battle state.",
+                        Math.max(this.abilityLockoutTicks, this.harbingerCooldownTicks), harbinger,
+                        "Needs a serious established battle or raid and a valid developing threat; no active Harbinger.", () -> this.tryStartHarbinger(level, threat)),
+                net.ronm19.wolfism.staff.StaffAbility.passive("omen_reactions", "Omen Sense and Misfortune", "Threat warnings, presence and successful-bite misfortune remain automatic."));
+    }
 }

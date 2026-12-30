@@ -1,5 +1,7 @@
 package net.ronm19.wolfism.entity.custom;
 
+import net.ronm19.wolfism.staff.StaffAbility;
+
 import net.ronm19.wolfism.vfx.WolfVfx;
 
 import java.util.Comparator;
@@ -1306,4 +1308,65 @@ public final class AngelWolf extends AbstractWolfismWolf implements FlyingAnimal
                 ? 1.0F
                 : entity.getHealth() / entity.getMaxHealth();
     }
+    // Staff descriptions are read-only; deferred actions reuse the existing ability lifecycle.
+
+    @Override
+    public java.util.List<StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return java.util.List.of();
+        boolean ready = this.canUseActiveWolfismAbility();
+        java.util.List<LivingEntity> family = this.findAngelFamily(BLESSING_RADIUS);
+        LivingEntity owner = this.getOwner();
+        int injured = this.getBrain().getMemory(ModMemoryModuleTypes.ANGEL_INJURED_COUNT.get()).orElse(0);
+        boolean critical = this.getBrain().hasMemoryValue(ModMemoryModuleTypes.ANGEL_CRITICAL_FAMILY.get());
+        boolean ownerDanger = owner != null && this.healthRatio(owner) < 0.70F;
+        boolean combat = this.getBrain().hasMemoryValue(ModMemoryModuleTypes.ANGEL_FAMILY_THREAT.get())
+                || this.hasFamilyDefenseEmergency();
+        LivingEntity target = this.getTarget();
+        LivingEntity banishmentAnchor = this.getBrain().getMemory(ModMemoryModuleTypes.ANGEL_UNDEAD_THREAT.get()).orElse(null);
+        LivingEntity injuredFamily = this.getBrain().getMemory(ModMemoryModuleTypes.ANGEL_INJURED_FAMILY.get()).orElse(null);
+        boolean cropContext = this.isTame() && target == null && !this.hasFamilyDefenseEmergency()
+                && (injuredFamily == null || this.healthRatio(injuredFamily) >= INJURED_RATIO)
+                && owner != null && owner.distanceToSqr(this) <= 20.0D * 20.0D;
+        return java.util.List.of(
+                StaffAbility.action("angels_blessing", "Angel's Blessing", "Apply the existing family blessing, including its family-size-scaled cooldown.",
+                        this.blessingCooldownTicks, ready && this.isTame() && !family.isEmpty()
+                                && (critical || ownerDanger || injured >= 2 || combat && injured > 0),
+                        "Requires nearby family and critical family, an owner below 70% health, two injured family members, or injury under combat pressure.",
+                        () -> this.performAngelsBlessing(level, family)),
+                StaffAbility.attempted("banishment", "Banishment", "Run the original undead suppression cast around the sensed current combat target; protected undead wolves remain excluded.",
+                        this.banishmentCooldownTicks, ready && target != null && target == banishmentAnchor
+                                && target.level() == level && this.isValidBanishmentTarget(target),
+                        "Requires a valid undead combat target also selected by Angel's undead awareness.", () -> {
+                            this.tickBanishment(level);
+                            return this.banishmentCooldownTicks > 0;
+                        }),
+                StaffAbility.attempted("crop_blessing", "Crop Blessing", "Apply the original bounded crop growth cast while family support and combat take priority.",
+                        this.cropBlessingCooldownTicks, ready && cropContext && this.staffHasBlessableCrop(level),
+                        "Requires a nearby owner, growable crops, no combat or family emergency, and no sensed family below the farming health threshold.", () -> {
+                            this.tickCropBlessing(level);
+                            return this.cropBlessingCooldownTicks > 0;
+                        }),
+                StaffAbility.passive("angel_flight", "Angel Flight", "Following, flight, and emergency movement remain under the existing navigation AI."),
+                StaffAbility.passive("divine_combat", "Divine Combat", "The existing undead melee and projectile-resistance reactions still require real combat."));
+    }
+
+    private boolean staffHasBlessableCrop(ServerLevel level) {
+        int radius = (int) CROP_BLESSING_RADIUS;
+        BlockPos origin = this.blockPosition();
+        for (int dx = -radius; dx <= radius; ++dx) {
+            for (int dy = -2; dy <= 2; ++dy) {
+                for (int dz = -radius; dz <= radius; ++dz) {
+                    if (dx * dx + dz * dz > CROP_BLESSING_RADIUS * CROP_BLESSING_RADIUS) continue;
+                    BlockPos pos = origin.offset(dx, dy, dz);
+                    if (!level.hasChunkAt(pos)) continue;
+                    BlockState state = level.getBlockState(pos);
+                    if (state.is(BlockTags.BEE_GROWABLES)
+                            && state.getBlock() instanceof BonemealableBlock crop
+                            && crop.isValidBonemealTarget(level, pos, state)) return true;
+                }
+            }
+        }
+        return false;
+    }
+
 }

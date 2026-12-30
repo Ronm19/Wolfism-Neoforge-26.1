@@ -59,6 +59,7 @@ public final class WolfismCreeperRetreatGoal extends Goal {
 
     @Override
     public boolean canUse() {
+        if (this.wolf.isOrderedToSit() || this.wolf.isInSittingPose()) return false;
         Creeper candidate = this.findMostUrgentCreeper();
         if (candidate == null) {
             return false;
@@ -74,6 +75,7 @@ public final class WolfismCreeperRetreatGoal extends Goal {
 
     @Override
     public boolean canContinueToUse() {
+        if (this.wolf.isOrderedToSit() || this.wolf.isInSittingPose()) return false;
         if (this.creeper == null || !this.creeper.isAlive()) {
             return false;
         }

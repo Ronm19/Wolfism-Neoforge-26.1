@@ -682,4 +682,22 @@ public final class StormWolf extends AbstractWolfismWolf {
         return level.getBlockState(pos.below()).is(BlockTags.WOLVES_SPAWNABLE_ON)
                 && isBrightEnoughToSpawn(level, pos);
     }
+
+    /** Manual requests reuse the existing AI readiness predicates and activation paths. */
+    @Override
+    public java.util.List<net.ronm19.wolfism.staff.StaffAbility> wolfStaffAbilities() {
+        return java.util.List.of(
+                net.ronm19.wolfism.staff.StaffAbility.attempted("thunder_strike", "Thunder Strike",
+                        "Discharge full electrical charge against the current target.",
+                        this.getBrain().getMemory(ModMemoryModuleTypes.STORM_THUNDER_STRIKE_COOLDOWN.get()).orElse(0),
+                        this.canStartThunderStrikeAgainst(this.getTarget())
+                        && !this.isWolfStaffGoalRunning(net.ronm19.wolfism.entity.ai.goal.StormThunderStrikeGoal.class)
+                        && this.canAdmitWolfStaffGoal(net.ronm19.wolfism.entity.ai.goal.StormThunderStrikeGoal.class), "Needs full charge, a valid target in range and line of sight, and no conflicting pack reservation. Also unavailable while already aiming/charging or while a higher-priority movement owns its controls.",
+                        () -> this.startWolfStaffGoal(net.ronm19.wolfism.entity.ai.goal.StormThunderStrikeGoal.class)),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("thunderstorm", "Thunderstorm",
+                        "Create the existing localized electrical combat zone.",
+                        this.getBrain().getMemory(ModMemoryModuleTypes.STORM_THUNDERSTORM_COOLDOWN.get()).orElse(0),
+                        this.canStartThunderstorm(), "Needs at least 60 charge, nearby danger and no active pack thunderstorm.",
+                        () -> this.beginThunderstorm()));
+    }
 }

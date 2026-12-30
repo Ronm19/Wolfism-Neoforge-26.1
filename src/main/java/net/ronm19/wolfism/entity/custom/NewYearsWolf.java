@@ -1,5 +1,7 @@
 package net.ronm19.wolfism.entity.custom;
 
+import net.ronm19.wolfism.staff.StaffAbility;
+
 import net.ronm19.wolfism.vfx.WolfVfx;
 
 import java.time.LocalDate;
@@ -1361,4 +1363,36 @@ public final class NewYearsWolf extends AbstractWolfismHolidayWolf {
                                 RESOLUTION_READY_TICKS)));
         this.cancelNewYearsStates();
     }
+    // Manual Staff requests reuse the normal ability lifecycle; automatic AI remains unchanged.
+
+    @Override
+    public java.util.List<StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return java.util.List.of();
+        boolean ready = this.canUseActiveWolfismAbility() && this.canProvideNewYearsSupport()
+                && this.newBeginningTicks <= 0 && this.countdownTicks <= 0;
+        int hostiles = this.getBrain().getMemory(ModMemoryModuleTypes.NEW_YEARS_HOSTILE_COUNT.get()).orElse(0);
+        int injured = this.getBrain().getMemory(ModMemoryModuleTypes.NEW_YEARS_INJURED_FAMILY_COUNT.get()).orElse(0);
+        int harmful = this.getBrain().getMemory(ModMemoryModuleTypes.NEW_YEARS_HARMFUL_FAMILY_COUNT.get()).orElse(0);
+        int fatigued = this.getBrain().getMemory(ModMemoryModuleTypes.NEW_YEARS_FATIGUED_FAMILY_COUNT.get()).orElse(0);
+        boolean critical = this.getNewYearsFamily(level, FAMILY_SENSE_RADIUS).stream()
+                .filter(this::isNewYearsRecipient)
+                .anyMatch(member -> member.getHealth() <= member.getMaxHealth() * 0.35F);
+        String active = this.newBeginningTicks > 0 || this.countdownTicks > 0 ? "An ultimate or countdown is already active. " : "";
+        return java.util.List.of(
+                StaffAbility.action("midnight_reset", "Midnight Reset", "Apply the original bounded cleansing and eligible cooldown refresh, retaining recipient caps.",
+                        this.midnightResetCooldown, ready && (harmful > 0 || fatigued > 0),
+                        active + "Requires sensed harmful effects or eligible exhausted family abilities.", () -> this.startMidnightReset(level)),
+                StaffAbility.action("countdown", "Countdown", "Start the original countdown; its final pulse still waits for the full sequence.",
+                        this.countdownCooldown, ready && hostiles >= 2 && (injured + harmful + fatigued > 0 || hostiles >= 3),
+                        active + "Requires two sensed threats with family in need, or at least three threats.", () -> this.startCountdown(level)),
+                StaffAbility.action("new_beginning", "New Beginning", "Begin the original family renewal ultimate without resetting its cooldown or recovery limits.",
+                        this.newBeginningCooldown, ready && (critical || hostiles >= 4 && injured + harmful + fatigued >= 3),
+                        active + "Requires critical family, or four sensed threats with at least three injury/effect/fatigue signals.",
+                        () -> this.startNewBeginning(level)),
+                StaffAbility.passive("fresh_start", "Fresh Start", "Quiet-time renewal remains automatic and retains recipient cooldown limits."),
+                StaffAbility.passive("resolution", "Resolution", "Resolution still charges and triggers through the wolf's real combat behavior."),
+                StaffAbility.passive("second_chance", "Second Chance", "Critical-family support and damage-triggered saves remain automatic with their original recipient limits."),
+                StaffAbility.passive("holiday_recovery", "Holiday Recovery", "Lethal protection and recovery remain automatic; the Staff cannot start or skip recovery."));
+    }
+
 }

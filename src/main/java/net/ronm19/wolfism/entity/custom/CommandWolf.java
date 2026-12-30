@@ -1,5 +1,7 @@
 package net.ronm19.wolfism.entity.custom;
 
+import net.ronm19.wolfism.staff.StaffAbility;
+
 import net.ronm19.wolfism.vfx.WolfVfx;
 
 import com.google.common.collect.ImmutableList;
@@ -213,8 +215,8 @@ public final class CommandWolf extends AbstractWolfismWolf {
             return;
         }
 
-        // Owner sit/stay is absolute, including already-issued transient control.
-        if (this.isOrderedToSit() || this.isInSittingPose()) {
+        // All non-combat owner orders cancel ongoing contextual commands.
+        if (!this.canUseActiveWolfismAbility()) {
             cancelAllCommandActivity();
             this.setTarget(null);
             return;
@@ -1280,6 +1282,7 @@ public final class CommandWolf extends AbstractWolfismWolf {
                 && !wolf.isBaby()
                 && !wolf.isOrderedToSit()
                 && !wolf.isInSittingPose()
+                && wolf.acceptsAutonomousWolfismCombatOrders()
                 && !wolf.hasFamilyDefenseEmergency();
     }
 
@@ -1658,5 +1661,66 @@ public final class CommandWolf extends AbstractWolfismWolf {
 
         // Runtime orders are rebuilt from awareness after reload.
         cancelAllCommandActivity();
+    }
+
+    // Manual intents reuse individual command starts, never the AI decision dispatcher.
+    @Override
+    public java.util.List<StaffAbility> wolfStaffAbilities() {
+        if (!(level() instanceof ServerLevel level)) return java.util.List.of();
+        LivingEntity target = getTarget();
+        LivingEntity vulnerable = getVulnerableFamily();
+        int hostiles = getHostileCount(), family = getFamilyCount();
+        boolean valid = target != null && target.level() == level && canCommandTarget(target);
+        boolean dangerous = valid && isDangerousCommandThreat(target);
+        boolean ultimate = executeModeTicks > 0;
+        boolean back = valid && vulnerable != null && vulnerable.level() == level
+                && isVulnerableCommandFamilyMember(vulnerable) && target.distanceToSqr(vulnerable) <= 7.5D * 7.5D;
+        boolean idleMode = commandChainTicks <= 0 && executeModeTicks <= 0;
+        return java.util.List.of(
+            StaffAbility.attempted("halt", "Halt", "Interrupt the current dangerous enemy using the existing resistance-scaled control.",
+                haltCooldownTicks, dangerous, "Needs a visible dangerous current enemy in command range.", () -> tryHalt(level, target)),
+            StaffAbility.attempted("back", "Back", "Push the current enemy away from the detected vulnerable family member.",
+                backCooldownTicks, back, "Needs a vulnerable family member within 7.5 blocks of the current enemy.", () -> tryBack(level, target, vulnerable)),
+            StaffAbility.attempted("drop", "Drop", "Interrupt the current dangerous enemy's item action. This does not generate equipment or loot.",
+                dropCooldownTicks, dangerous && isDropEligible(target), "Needs a dangerous current enemy using an item, or a dangerous Skeleton or Pillager.", () -> tryDrop(level, target)),
+            StaffAbility.attempted("focus", "Focus", "Apply the existing focus order to the current enemy; each recipient retains its normal targeting protections.",
+                focusCooldownTicks, valid && (hostiles >= 2 || ultimate), "Needs a current enemy and two observed threats, or active /EXECUTE.", () -> tryFocus(level, target)),
+            StaffAbility.attempted("regroup", "Regroup", "Release eligible isolated packmates from unnecessary pursuit so their existing follow systems regain control.",
+                regroupCooldownTicks, getIsolatedFamily() != null && staffRegroupReady(level), "Needs detected isolation and an eligible packmate far from the owner or pursuing unnecessarily.", () -> tryRegroup(level)),
+            StaffAbility.attempted("override", "Override", "Disrupt the current high-priority enemy without bypassing its control resistance.",
+                overrideCooldownTicks, valid && (ultimate || isHighValueOverrideTarget(target)), "Needs a high-value current enemy, or active /EXECUTE.", () -> tryOverride(level, target)),
+            StaffAbility.attempted("execute_order", "Execute Order", "Coordinate the existing limited number of responders against the current enemy.",
+                executeOrderCooldownTicks, valid && family >= 2 && hostiles >= (ultimate ? 2 : 3)
+                        && staffExecuteResponderReady(level, target),
+                "Needs enough observed threats, two family members and an eligible responder.", () -> tryExecuteOrder(level, target)),
+            StaffAbility.attempted("command_chain", "Command Chain", "Start the existing contextual command sequence, sharing all individual command cooldowns.",
+                commandChainCooldownTicks, idleMode && shouldStartCommandChain(hostiles, family),
+                "Needs crowd or family-emergency conditions and no active command mode.", () -> startCommandChain(level)),
+            StaffAbility.attempted("execute_mode", "/EXECUTE", "Start the existing ultimate command mode, including its normal limited cooldown acceleration.",
+                executeModeCooldownTicks, idleMode && valid && shouldStartExecuteMode(target, vulnerable, hostiles, family),
+                "Needs the existing major-battle, boss or family-emergency conditions and no active command mode.", () -> startExecuteMode(level)),
+            StaffAbility.passive("commanding_bite", "Commanding Bite", "Real melee impacts trigger the existing bite disruption and its own cooldown automatically."));
+    }
+
+    private boolean staffRegroupReady(ServerLevel level) {
+        LivingEntity owner = getOwner();
+        if (owner == null || !owner.isAlive() || owner.level() != level) return false;
+        return getOperationalFamily(level, COMMAND_FAMILY_RADIUS).stream().anyMatch(wolf -> {
+            if (wolf == this || !canReceiveCommandOrder(wolf)) return false;
+            LivingEntity current = wolf.getTarget();
+            return wolf.distanceToSqr(owner) > REGROUP_DISTANCE_SQR
+                    || current != null && current.isAlive() && current.distanceToSqr(owner) > REGROUP_DISTANCE_SQR
+                    && !isThreateningCommandFamily(current);
+        });
+    }
+
+    private boolean staffExecuteResponderReady(ServerLevel level, LivingEntity target) {
+        return getOperationalFamily(level, FOCUS_FAMILY_RADIUS).stream().anyMatch(wolf -> {
+            if (wolf == this || !canReceiveCommandOrder(wolf)
+                    || !wolf.isWithinWolfismPhysicalAggroAcquireRange(target) || !wolf.canAttack(target)) return false;
+            LivingEntity current = wolf.getTarget();
+            return current == null || !current.isAlive() || isThreateningCommandFamily(target)
+                    || wolf.distanceToSqr(target) + 9.0D < wolf.distanceToSqr(current);
+        });
     }
 }

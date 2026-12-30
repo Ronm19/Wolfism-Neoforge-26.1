@@ -546,4 +546,32 @@ public final class LunarWolf extends AbstractWolfismWolf {
                 && level.canSeeSky(pos)
                 && level.getBlockState(pos.below()).is(BlockTags.WOLVES_SPAWNABLE_ON);
     }
+
+    /** Manual requests reuse the existing AI readiness predicates and activation paths. */
+    @Override
+    public java.util.List<net.ronm19.wolfism.staff.StaffAbility> wolfStaffAbilities() {
+        return java.util.List.of(
+                net.ronm19.wolfism.staff.StaffAbility.attempted("lunar_beam", "Lunar Beam",
+                        "Fire the existing moonlit beam at the current enemy.",
+                        this.getBrain().getMemory(ModMemoryModuleTypes.LUNAR_BEAM_COOLDOWN.get()).orElse(0),
+                        this.canStartLunarBeamAgainst(this.getTarget())
+                        && !this.isWolfStaffGoalRunning(net.ronm19.wolfism.entity.ai.goal.LunarBeamGoal.class)
+                        && this.canAdmitWolfStaffGoal(net.ronm19.wolfism.entity.ai.goal.LunarBeamGoal.class), "Needs a valid target in beam range and line of sight, without a pack reservation. Also unavailable while already aiming/charging or while a higher-priority movement owns its controls.",
+                        () -> this.startWolfStaffGoal(net.ronm19.wolfism.entity.ai.goal.LunarBeamGoal.class)),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("moon_shield", "Moon Shield",
+                        "Protect nearby family with the existing lunar shield.",
+                        this.getBrain().getMemory(ModMemoryModuleTypes.LUNAR_SHIELD_COOLDOWN.get()).orElse(0),
+                        this.canStartMoonShield(), "Needs injured family, a family-defense emergency or multiple nearby threats.",
+                        () -> this.performMoonShield()),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("dreamstep", "Dreamstep",
+                        "Use the existing safe-position combat teleport.",
+                        this.getBrain().getMemory(ModMemoryModuleTypes.LUNAR_DREAMSTEP_COOLDOWN.get()).orElse(0),
+                        this.canStartDreamstepAgainst(this.getTarget()), "Needs a valid target at Dreamstep range and a safe destination.",
+                        () -> this.performDreamstep(this.getTarget())),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("moonlit_howl", "Moonlit Howl",
+                        "Use the existing family healing and combat-support howl.",
+                        this.getBrain().getMemory(ModMemoryModuleTypes.LUNAR_HOWL_COOLDOWN.get()).orElse(0),
+                        this.canStartMoonlitHowl(), "Needs a critically injured family member under threat or at least three nearby threats.",
+                        () -> this.performMoonlitHowl()));
+    }
 }

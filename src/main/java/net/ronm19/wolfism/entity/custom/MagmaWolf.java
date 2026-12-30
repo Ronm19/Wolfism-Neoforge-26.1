@@ -1293,4 +1293,34 @@ public final class MagmaWolf extends AbstractWolfismWolf {
             this.ticks = ticks;
         }
     }
+
+    /** Menu requests reuse original ability state; automatic AI is unchanged. */
+    @Override
+    public java.util.List<net.ronm19.wolfism.staff.StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return super.wolfStaffAbilities();
+        LivingEntity threat = this.getTarget();
+        if (threat == null || !threat.isAlive()) threat = this.getBrain().getMemory(ModMemoryModuleTypes.MAGMA_TACTICAL_THREAT.get()).orElse(null);
+        LivingEntity anchor = threat;
+        boolean valid = anchor != null && anchor.isAlive() && this.isValidMagmaThreat(anchor);
+        int hostiles = this.getBrain().getMemory(ModMemoryModuleTypes.MAGMA_HOSTILE_COUNT.get()).orElse(0);
+        boolean lava = this.getBrain().getMemory(ModMemoryModuleTypes.MAGMA_LAVA_SURFACE.get()).isPresent();
+        boolean eruptionReady = valid && this.chargeTicks <= 0 && this.magmaShowerTicks <= 0
+                && this.distanceToSqr(anchor) <= 14.0D * 14.0D && (lava || hostiles >= 2 || anchor.getMaxHealth() >= 35.0F);
+        boolean showerReady = valid && this.chargeTicks <= 0 && this.magmaShowerTicks <= 0
+                && this.distanceToSqr(anchor) <= MAGMA_SHOWER_TARGET_RANGE * MAGMA_SHOWER_TARGET_RANGE
+                && (hostiles >= 3 || anchor.getMaxHealth() >= 50.0F || this.hasFamilyDefenseEmergency());
+        return java.util.List.of(
+                net.ronm19.wolfism.staff.StaffAbility.attempted("magma_eruption", "Magma Eruption", "Use the existing temporary-terrain combat eruption.",
+                        this.eruptionCooldownTicks, eruptionReady, "Needs a valid nearby threat with lava, multiple enemies or heavyweight health; no conflicting ability.",
+                        () -> { int before = this.eruptionCooldownTicks; this.tryStartMagmaEruption(level); return this.eruptionCooldownTicks > before; }),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("magma_charge", "Magma Charge", "Charge the current enemy through the existing collision path.",
+                        this.chargeCooldownTicks, this.canStartMagmaChargeAgainst(this.getTarget())
+                        && !this.isWolfStaffGoalRunning(net.ronm19.wolfism.entity.ai.goal.MagmaChargeGoal.class)
+                        && this.canAdmitWolfStaffGoal(net.ronm19.wolfism.entity.ai.goal.MagmaChargeGoal.class),
+                        "Needs ground contact and a valid target in charge range and line of sight; no active charge or shower. Also unavailable while already aiming/charging or while a higher-priority movement owns its controls.",
+                        () -> this.startWolfStaffGoal(net.ronm19.wolfism.entity.ai.goal.MagmaChargeGoal.class)),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("magma_shower", "Magma Shower", "Start the existing molten bombardment.",
+                        this.magmaShowerCooldownTicks, showerReady, "Needs multiple enemies, a heavyweight target or family emergency within shower range.",
+                        () -> { this.tryStartMagmaShower(level); return this.magmaShowerTicks > 0; }));
+    }
 }

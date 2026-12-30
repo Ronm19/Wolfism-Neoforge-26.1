@@ -1,61 +1,30 @@
 # Wolfism visual effects
 
-The detailed Minecraft style pass replaces the first pass's twelve generic burst recipes with **60 named wolf palettes and 14 contour motifs** rendered by Photon. Identity still comes from the existing wolf and ability: frost forms crystal fans, storm uses broken lightning strokes, celestial wolves use halos/crescents, roots branch along the ground, magic draws angular runes, fire rises in cinder strands, and physical wolves produce brief claw/fang/shard marks. Existing damage, targeting, cooldowns, beam renderers and ability duration remain authoritative.
+The detailed Minecraft style pass replaces the first pass's twelve generic burst recipes with **60 named wolf palettes and 14 contour motifs** rendered by Wolfism through Minecraft's native particle system. Identity still comes from the existing wolf and ability: frost forms crystal fans, storm uses broken lightning strokes, celestial wolves use halos/crescents, roots branch along the ground, magic draws angular runes, fire rises in cinder strands, and physical wolves produce brief claw/fang/shard marks. Existing damage, targeting, cooldowns, beam renderers and ability duration remain authoritative.
 
 The contour appears first, a smaller accent follows two ticks later, and a few individual flecks disperse. Glow is restrained and restricted to magical profiles; smoke is translucent. Natural wolves do not acquire permanent magic auras. Primordial remains a physical instinct-driven hunter: earthy claw marks, without supernatural glow or root spells.
 
 ## Installing and building
 
-Wolfism **1.0.0** targets Minecraft **26.1.2**, NeoForge **26.1.2.94**, and Java **25**.
+Wolfism **1.0.0** targets Minecraft **26.1.2**, NeoForge **26.1.2.94 or later**, and Java **25**.
 Run `gradlew.bat build` with a Java 25 JDK. Install the resulting
 `build/libs/wolfism-1.0.0.jar` on both the client and dedicated server.
 
-The one Wolfism download contains these original runtime libraries through NeoForge
-Jar-in-Jar. Separate library downloads are unnecessary for this package.
+The effects renderer and its textures are authored for Wolfism. No Photon, LowDragLib2,
+KilaGraph, Kotlin or Taffy graphics runtime is packaged or required. TerraBlender
+**26.1.0.2** remains bundled for world generation; Waystones remains optional and
+separate. See [runtime details](WOLFISM_RUNTIME.md).
 
-| Mod | Pinned version | Official source |
-| --- | --- | --- |
-| Photon | 26.1.2.2 | https://github.com/Low-Drag-MC/Photon/tree/26.1 |
-| LowDragLib2 | 26.1.2.39 | https://github.com/Low-Drag-MC/LDLib2 |
-| KilaGraph | 26.1.0.14 | https://github.com/Low-Drag-MC/KilaGraph |
-| TerraBlender | 26.1.0.2 | https://github.com/Glitchfiend/TerraBlender |
-
-Photon, LowDragLib2, and TerraBlender are direct embedded jars. Photon already contains
-KilaGraph; LowDragLib2 already contains Kotlin 2.1.20 and Taffy 1.1.4. These nested jars
-remain unchanged. Required common registries and matching network channels remain
-available on both physical sides. Waystones is an optional separate integration and
-is not bundled; see [runtime details](WOLFISM_RUNTIME.md).
-
-Gradle retrieves the graphics libraries from the author's official repository at
-https://maven.firstdark.dev/snapshots and TerraBlender from its pinned CurseMaven file.
-Versions use exact static constraints. Transitive resolution is disabled because the
-original jars already include their nested dependencies, and upstream development
-POMs must not change this project's NeoForge version.
-
-## Dedicated-server library compatibility
-
-Photon 26.1.2.2 invokes its client editor registry discovery during common initialization.
-Its `photon:fx_object` and `photon:timeline_track` registrations reference Minecraft
-client particle and sound classes that do not exist on a dedicated server. Previously
-those attempted class loads were caught by LowDragLib2 and logged as startup errors.
-Upgrading NeoForge does not provide the absent client classes.
-
-Wolfism supplies a narrowly scoped mixin that cancels discovery only for those two
-registry identifiers on the physical dedicated server, and only with Photon 26.1.2.2.
-This prevents invalid class loading; it does not filter or suppress logged exceptions.
-Other common registries, codecs, setup, and network channels still initialize. The
-physical client keeps Photon's original discovery, rendering, and editor behavior.
-Server-side FX-object/timeline editor serialization is outside this compatibility
-patch; Wolfism's server sends its own bounded effect descriptions for clients to render.
-
-The tested-version gate deliberately leaves future Photon versions untouched. Any
-library update needs a new dedicated startup, multiplayer, and graphical test. See
-[implementation and validation steps](WOLFISM_RUNTIME.md).
+The native renderer preserves the authored palettes, contour motifs, network budgets
+and gameplay triggers. New textures and Minecraft's particle rendering can change
+softness, glow and blending; the migration does not promise pixel-identical results.
+The dedicated server sends Wolfism's bounded effect descriptions without initializing
+an external graphics editor or its client-only registries.
 
 ## Actual integration and coverage
 
 * **572 existing emission calls** across named wolf and gameplay-event sources now carry their species identity. The shared adapter also covers staff, holiday/base and shared events.
-* The inventory identifies **89 count-one call sites**. Supported elemental/magical samples now use batched Photon geometry; structured colored samples remain vanilla. All count-one calls previously bypassed Photon entirely. Multiple samples from an authored beam/circle become one emitter, retaining the world-space samples. Very long paths use an endpoint-preserving bounded sample reservoir.
+* The inventory identifies **89 count-one call sites**. Supported elemental/magical samples now use batched native geometry; structured colored samples remain vanilla. Multiple samples from an authored beam/circle become one emitter, retaining the world-space samples. Very long paths use an endpoint-preserving bounded sample reservoir.
 * Successful damage creates a species-specific impact via the actual NeoForge post-damage event. This covers all sixty wolves, including the five natural wolves whose classes had no original effect calls. Failed/cancelled hits never create false hit feedback.
 * Actual wolf-owned projectile launches get a short muzzle cue; moving projectiles receive a sparse sampled trail every four ticks. Loaded projectiles do not replay launch cues.
 * Six presentation tiers distinguish a tiny passive detail, a cast contour, a path, an area edge, an impact, and a major burst. Existing raw emission counts/spreads choose the adapter tier; this does not reclassify or change gameplay ultimates.
@@ -71,22 +40,19 @@ The server holds at most 128 source buckets and eight merged groups per source. 
 
 ## Attribution and asset provenance
 
-Photon by **KilaBash** uses **CC BY-NC-SA 4.0 with the author's additional terms**.
-Its license explicitly permits unmodified Jar-in-Jar inclusion when the containing mod
-is not sold separately or directly monetized. Commercial redistribution requires the
-author's permission. [Official Photon license](https://github.com/Low-Drag-MC/Photon/blob/26.1/LICENSE).
+The native particle renderer, effect definitions and procedural particle textures are
+Wolfism-authored. The package does not copy or reference the former graphics library's
+textures or code. Wolfism's original work retains its MIT license.
 
-LowDragLib2 and TerraBlender use LGPLv3; KilaGraph and Taffy-Java use MIT; Kotlin uses
-Apache 2.0. The package preserves their unmodified jars, license texts, attributions,
-and exact LGPL release source archives. Wolfism's own license does not restrict the
-separate rights granted for those components. See [runtime notices and replacement
-instructions](WOLFISM_RUNTIME.md), with machine-readable hashes in
-`META-INF/licenses/wolfism-runtime/PROVENANCE.json` inside the packaged jar.
+TerraBlender remains an unmodified LGPLv3 library. Its license, GPL text, matching
+release source download, credit and replacement instructions remain included. Audio
+recordings retain their separate source attributions; see [audio details](WOLFISM_AUDIO.md).
+Machine-readable library hashes are in `META-INF/licenses/wolfism-runtime/PROVENANCE.json`
+inside the packaged JAR. See [runtime notices](WOLFISM_RUNTIME.md).
 
-Wolfism references Photon's existing `circle.png`, `ring.png`, `smoke.png`, `white.png`
-and `laser.png` textures at runtime from the unchanged Photon jar. No third-party
-texture is modified or relicensed. Effect definitions and this integration are
-authored for Wolfism; no external effect pack is used.
+This change removes the former graphics library's runtime and redistribution footprint.
+It does not guarantee hosting approval. New-build archive and runtime checks must use
+the 1.0.0 artifact's own hash; earlier visual results describe the previous renderer.
 
 ## Emergency rescue confirmations
 

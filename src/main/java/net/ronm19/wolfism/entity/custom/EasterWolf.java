@@ -1,5 +1,7 @@
 package net.ronm19.wolfism.entity.custom;
 
+import net.ronm19.wolfism.staff.StaffAbility;
+
 import net.ronm19.wolfism.vfx.WolfVfx;
 
 import java.time.LocalDate;
@@ -855,4 +857,32 @@ public final class EasterWolf extends AbstractWolfismHolidayWolf {
         this.revivalTicks = 0;
         this.entityData.set(DATA_SPRING_ACTIVE, this.cacheTicks > 0);
     }
+    // Manual Staff requests reuse the normal ability lifecycle; automatic AI remains unchanged.
+
+    @Override
+    public java.util.List<StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return java.util.List.of();
+        boolean ready = this.canUseActiveWolfismAbility() && this.canProvideEasterSupport() && this.revivalTicks <= 0;
+        int hostiles = this.getBrain().getMemory(ModMemoryModuleTypes.EASTER_HOSTILE_COUNT.get()).orElse(0);
+        LivingEntity need = this.getBrain().getMemory(ModMemoryModuleTypes.EASTER_FAMILY_IN_NEED.get()).orElse(null);
+        int injured = (int) this.getEasterFamily(level, FAMILY_SENSE_RADIUS).stream()
+                .filter(member -> member.getHealth() < member.getMaxHealth() * 0.70F).count();
+        String active = this.revivalTicks > 0 ? "Spring Revival is already active. " : "";
+        return java.util.List.of(
+                StaffAbility.action("renewal_pulse", "Renewal Pulse", "Use the original family renewal, cleansing, and fire/frost relief pulse.",
+                        this.renewalCooldown, ready && this.isEasterRecipient(need),
+                        active + "Requires a living sensed family member in need.", () -> this.startRenewalPulse(level, need)),
+                StaffAbility.action("spring_rush", "Spring Rush", "Begin the wolf's existing mobility and protection effects.",
+                        this.rushCooldown, ready && hostiles >= 2,
+                        active + "Requires at least two sensed threats.", () -> this.startSpringRush(level)),
+                StaffAbility.action("spring_revival", "Spring Revival", "Begin the existing healing field for living family; this does not resurrect dead entities.",
+                        this.revivalCooldown, ready && (this.isEasterRecipient(need) && need.getHealth() <= need.getMaxHealth() * 0.35F
+                                || hostiles >= 4 && injured >= 2),
+                        active + "Requires critical family, or four sensed threats and two injured family members.",
+                        () -> this.startSpringRevival(level)),
+                StaffAbility.passive("spring_exploration", "Spring Exploration", "Bunny hops, spring sensing, and blooming trails remain automatic movement and exploration behavior."),
+                StaffAbility.passive("easter_hunt", "Easter Hunt", "Cache creation and rewards retain their original search, travel, claim, and cooldown requirements."),
+                StaffAbility.passive("holiday_recovery", "Holiday Recovery", "Lethal protection and recovery remain automatic; the Staff cannot start or skip recovery."));
+    }
+
 }

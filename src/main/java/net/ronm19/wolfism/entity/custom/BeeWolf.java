@@ -1,5 +1,7 @@
 package net.ronm19.wolfism.entity.custom;
 
+import net.ronm19.wolfism.staff.StaffAbility;
+
 import net.ronm19.wolfism.vfx.WolfVfx;
 
 import com.google.common.collect.ImmutableList;
@@ -1305,4 +1307,49 @@ public final class BeeWolf extends AbstractWolfismWolf implements FlyingAnimal {
         BlockState ground = level.getBlockState(pos.below());
         return ground.is(BlockTags.WOLVES_SPAWNABLE_ON) && isBrightEnoughToSpawn(level, pos);
     }
+    // Staff descriptions are read-only; deferred actions reuse the existing ability lifecycle.
+
+    @Override
+    public java.util.List<StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return java.util.List.of();
+        boolean ready = this.canUseActiveWolfismAbility() && this.canUseActiveBeeAbility() && this.isTame();
+        LivingEntity owner = this.getOwner();
+        boolean pollinationContext = !this.hasActivePollinationSequence() && this.getTarget() == null
+                && !this.isDefensiveProtocolActive() && owner != null && owner.isAlive()
+                && owner.distanceToSqr(this) <= POLLINATION_OWNER_START_RANGE * POLLINATION_OWNER_START_RANGE;
+        boolean hasteUseful = this.findFamily(HASTE_AURA_RADIUS).stream().filter(member -> member != this).anyMatch(member -> {
+            MobEffectInstance haste = member.getEffect(MobEffects.HASTE);
+            return haste == null || haste.getDuration() < 20 * 3;
+        });
+        return java.util.List.of(
+                StaffAbility.attempted("pollination", "Pollination", "Begin the original flight, hover, and crop-growth sequence; the pack cooldown is reserved only when it starts.",
+                        this.getBrain().getMemory(ModMemoryModuleTypes.BEE_POLLINATION_COOLDOWN.get()).orElse(0),
+                        ready && pollinationContext && this.staffHasPollinationCrop(level),
+                        "Requires a nearby living owner and growable crops, no combat/defense or current pollination, and the shared pack lockout to finish.",
+                        () -> this.tryPollination(level)),
+                StaffAbility.attempted("haste_aura", "Haste Aura", "Give the existing temporary haste pulse to nearby family using the original pack cooldown.",
+                        this.getBrain().getMemory(ModMemoryModuleTypes.BEE_HASTE_AURA_COOLDOWN.get()).orElse(0),
+                        ready && hasteUseful,
+                        "Requires nearby family other than the wolf with absent or expiring Haste, no current pollination, and no pack lockout.",
+                        () -> this.tryHasteAura(level)),
+                StaffAbility.passive("bee_friend", "Bee Friend", "Bee diplomacy remains automatic and never spends an active ability slot."),
+                StaffAbility.passive("honey_scent", "Honey Scent", "Honey resource sensing and guidance continue through the original exploration scans."),
+                StaffAbility.passive("bee_flight", "Bee Flight", "Following, catch-up flight, and family defense remain under the existing AI."));
+    }
+
+    private boolean staffHasPollinationCrop(ServerLevel level) {
+        int radius = (int) POLLINATION_RADIUS;
+        BlockPos origin = this.blockPosition();
+        for (int dx = -radius; dx <= radius; ++dx) {
+            for (int dy = -POLLINATION_VERTICAL_RANGE; dy <= POLLINATION_VERTICAL_RANGE; ++dy) {
+                for (int dz = -radius; dz <= radius; ++dz) {
+                    if (dx * dx + dz * dz > POLLINATION_RADIUS * POLLINATION_RADIUS) continue;
+                    BlockPos pos = origin.offset(dx, dy, dz);
+                    if (level.hasChunkAt(pos) && this.isGrowableCrop(level, pos)) return true;
+                }
+            }
+        }
+        return false;
+    }
+
 }

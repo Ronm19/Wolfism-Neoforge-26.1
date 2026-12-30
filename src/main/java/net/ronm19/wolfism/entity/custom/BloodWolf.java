@@ -1,5 +1,7 @@
 package net.ronm19.wolfism.entity.custom;
 
+import net.ronm19.wolfism.staff.StaffAbility;
+
 import net.ronm19.wolfism.vfx.WolfVfx;
 
 import com.google.common.collect.ImmutableList;
@@ -650,6 +652,13 @@ public final class BloodWolf extends AbstractWolfismWolf {
             return;
         }
 
+        startEligibleBloodMode(level);
+    }
+
+    /** Shared post-cadence start; automatic polling retains its original guard. */
+    private void startEligibleBloodMode(ServerLevel level) {
+        if (this.isBloodBerserkerActive() || this.bloodModeTicks > 0 || this.bloodModeCooldownTicks > 0
+                || !this.canUseBloodCombatSystems()) return;
         LivingEntity target = this.getTarget();
         if (target == null || target instanceof Creeper || !this.isValidBloodCombatTarget(target)) {
             return;
@@ -1294,5 +1303,29 @@ public final class BloodWolf extends AbstractWolfismWolf {
                 || ground.is(BlockTags.BADLANDS_TERRACOTTA)
                 || ground.is(BlockTags.SAND)
                 || ground.is(BlockTags.MUD);
+    }
+
+    // Manual Staff intents share existing state; automatic AI remains active.
+
+    @Override
+    public java.util.List<StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return java.util.List.of();
+        LivingEntity target = this.getTarget();
+        boolean valid = target != null && target.level() == level && !(target instanceof Creeper)
+                && isValidBloodCombatTarget(target) && canUseBloodCombatSystems();
+        boolean berserk = valid && !isBloodBerserkerActive() && (getHealth() / getMaxHealth() <= BERSERKER_HEALTH_TRIGGER
+                || target.getMaxHealth() >= BERSERKER_HEAVY_TARGET_HEALTH
+                || countNearbyBloodThreats(level, position(), 10) >= 4 || bloodlustStacks >= 3);
+        return java.util.List.of(
+            StaffAbility.attempted("blood_mode", "Blood Mode", "Start the existing physical chain mode. Automatic timing is unchanged.",
+                bloodModeCooldownTicks, valid && !isBloodBerserkerActive() && bloodModeTicks <= 0
+                        && countNearbyBloodThreats(level, target.position(), BLOOD_MODE_CHAIN_RADIUS) >= 2,
+                "Needs two nearby enemies, a current non-Creeper target and no active Blood Mode or Berserker.",
+                () -> { startEligibleBloodMode(level); return bloodModeTicks > 0; }),
+            StaffAbility.attempted("blood_berserker", "Blood Berserker", "Enter berserker when injury, a heavy target, crowd pressure or bloodlust permits it.",
+                bloodBerserkerCooldownTicks, berserk, "Needs a current enemy and the existing injury, crowd, heavy-target or bloodlust trigger.",
+                () -> { startBloodBerserker(level); return isBloodBerserkerActive(); }),
+            StaffAbility.passive("blood_shield", "Blood Shield", "Reacts to actual combat damage at critical projected health; cooldown and damage mitigation remain automatic."),
+            StaffAbility.passive("blood_frenzy", "Blood Frenzy and Bloody Fangs", "Injury escalation, feeding, pressure lunges and execution momentum remain part of existing combat AI."));
     }
 }

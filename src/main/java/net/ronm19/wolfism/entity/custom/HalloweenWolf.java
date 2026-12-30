@@ -1,5 +1,7 @@
 package net.ronm19.wolfism.entity.custom;
 
+import net.ronm19.wolfism.staff.StaffAbility;
+
 import net.ronm19.wolfism.vfx.WolfVfx;
 
 import java.time.LocalDate;
@@ -820,4 +822,40 @@ public final class HalloweenWolf extends AbstractWolfismHolidayWolf {
         this.entityData.set(DATA_HAUNTED_GROUND, hauntedGroundTicks > 0);
         this.entityData.set(DATA_NIGHT_OF_FRIGHT, nightOfFrightTicks > 0);
     }
+    // Manual Staff requests reuse the normal ability lifecycle; automatic AI remains unchanged.
+
+    @Override
+    public java.util.List<StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return java.util.List.of();
+        boolean ready = this.canUseActiveWolfismAbility() && this.nightOfFrightTicks <= 0;
+        int hostiles = this.getBrain().getMemory(ModMemoryModuleTypes.HALLOWEEN_HOSTILE_COUNT.get()).orElse(0);
+        boolean hasTrickContext = this.getBrain()
+                .getMemory(ModMemoryModuleTypes.HALLOWEEN_VULNERABLE_FAMILY.get())
+                .filter(LivingEntity::isAlive).isPresent()
+                || this.getBrain().getMemory(ModMemoryModuleTypes.HALLOWEEN_PRIORITY_THREAT.get())
+                .filter(LivingEntity::isAlive).isPresent();
+        String active = this.nightOfFrightTicks > 0 ? "Night of Fright is already active. " : "";
+        return java.util.List.of(
+                StaffAbility.action("haunting_howl", "Haunting Howl", "Frighten nearby threats with the existing family-safe howl.",
+                        this.howlCooldownTicks, ready && hostiles >= 2,
+                        active + "Requires at least two sensed threats.", () -> this.useHauntingHowl(level)),
+                StaffAbility.attempted("trick_or_treat", "Trick or Treat", "Let Halloween choose its usual contextual Trick or Treat.",
+                        this.trickOrTreatCooldownTicks, ready && hasTrickContext,
+                        active + "Requires a living sensed threat or vulnerable family member.", () -> {
+                            this.useTrickOrTreat(level);
+                            return this.trickOrTreatCooldownTicks > 0;
+                        }),
+                StaffAbility.action("haunted_ground", "Haunted Ground", "Create the existing haunted field around the wolf.",
+                        this.hauntedGroundCooldownTicks, ready && this.hauntedGroundTicks <= 0 && hostiles >= 3,
+                        active + "Requires three sensed threats and no active Haunted Ground.", () -> this.startHauntedGround(level)),
+                StaffAbility.action("night_of_fright", "Night of Fright", "Begin Halloween's original ultimate and its timed pulses.",
+                        this.nightOfFrightCooldownTicks, ready && hostiles > 0
+                                && (hostiles >= 5 || this.getHealth() <= this.getMaxHealth() * 0.38F),
+                        active + "Requires five sensed threats, or a threat while the wolf is at 38% health or less.",
+                        () -> this.startNightOfFright(level)),
+                StaffAbility.passive("pumpkin_guard", "Pumpkin Guard", "The wolf's protective aura remains automatic."),
+                StaffAbility.passive("spirit_bite", "Spirit Bite", "The fright effect remains attached to the wolf's real melee hits."),
+                StaffAbility.passive("holiday_recovery", "Holiday Recovery", "Lethal protection and recovery remain automatic; the Staff cannot start or skip recovery."));
+    }
+
 }

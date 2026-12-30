@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "minecraft:book",
+    "minecraft:bone",
+    "minecraft:leather",
+    "minecraft:ink_sac"
+  ],
+  "result": {
+    "id": "wolfism:wolf_codex",
+    "count": 1
+  }
+}

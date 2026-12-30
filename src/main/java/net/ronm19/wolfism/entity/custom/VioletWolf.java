@@ -1,5 +1,7 @@
 package net.ronm19.wolfism.entity.custom;
 
+import net.ronm19.wolfism.staff.StaffAbility;
+
 import net.ronm19.wolfism.vfx.WolfVfx;
 
 import com.google.common.collect.ImmutableList;
@@ -696,4 +698,46 @@ public final class VioletWolf extends AbstractWolfismWolf {
         return level.getBlockState(pos.below()).is(BlockTags.WOLVES_SPAWNABLE_ON)
                 && isBrightEnoughToSpawn(level, pos);
     }
+    // Staff descriptions are read-only; deferred actions reuse the existing ability lifecycle.
+
+    @Override
+    public java.util.List<StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return java.util.List.of();
+        boolean ready = this.canUseActiveWolfismAbility() && this.canUseActiveVioletAbility() && this.abilityLockoutTicks <= 0;
+        LivingEntity target = this.getTarget();
+        LivingEntity primary = this.getPrimaryVioletTarget();
+        boolean leapContext = target != null && target == primary && !(target instanceof Creeper)
+                && target.level() == level && this.distanceTo(target) >= GRACEFUL_LEAP_MIN_RANGE
+                && this.distanceTo(target) <= GRACEFUL_LEAP_MAX_RANGE;
+        boolean auraFamily = this.findFamily(VIOLET_AURA_RADIUS).stream().anyMatch(member -> member != this);
+        int howlThreats = this.findVioletThreats(this.position(), SHATTERING_HOWL_RADIUS, primary).size();
+        int bloomThreats = this.findVioletThreats(this.position(), TWILIGHT_BLOOM_RADIUS, primary).size();
+        LivingEntity injured = this.getBrain().getMemory(ModMemoryModuleTypes.VIOLET_INJURED_FAMILY.get()).orElse(null);
+        boolean howlEmergency = injured != null && injured.getHealth() / injured.getMaxHealth() <= 0.45F && howlThreats > 0;
+        boolean bloomEmergency = injured != null && injured.getHealth() / injured.getMaxHealth() <= 0.35F && bloomThreats > 0;
+        boolean heavyweight = primary != null && primary.getMaxHealth() >= 60.0F;
+        return java.util.List.of(
+                StaffAbility.attempted("graceful_leap", "Graceful Leap", "Launch the original leap at the current combat target; impact remains part of the normal movement sequence.",
+                        this.getBrain().getMemory(ModMemoryModuleTypes.VIOLET_LEAP_COOLDOWN.get()).orElse(0),
+                        ready && leapContext,
+                        "Requires a valid current target in the existing leap range, excluding Creepers, with no active stance or pack lockout.",
+                        () -> this.tryStartGracefulLeap(level)),
+                StaffAbility.attempted("violet_aura", "Violet Aura", "Begin the original family support stance using the shared pack cooldown.",
+                        this.getBrain().getMemory(ModMemoryModuleTypes.VIOLET_AURA_COOLDOWN.get()).orElse(0),
+                        ready && !this.hasPackActiveAura() && primary != null && auraFamily,
+                        "Requires a valid combat/family-defense threat and another nearby family member, no pack Aura, and no active stance or lockout.",
+                        () -> this.tryStartVioletAura(level)),
+                StaffAbility.attempted("shattering_howl", "Shattering Howl", "Use the original hostile disruption and family speed pulse.",
+                        this.getBrain().getMemory(ModMemoryModuleTypes.VIOLET_HOWL_COOLDOWN.get()).orElse(0),
+                        ready && (howlThreats >= 2 || howlEmergency),
+                        "Requires two nearby threats or family at 45% health or less with a threat; no active stance or pack lockout.",
+                        () -> this.tryShatteringHowl(level)),
+                StaffAbility.attempted("twilight_bloom", "Twilight Bloom", "Create the original ultimate field at the existing critical-family or wolf anchor.",
+                        this.getBrain().getMemory(ModMemoryModuleTypes.VIOLET_BLOOM_COOLDOWN.get()).orElse(0),
+                        ready && !this.hasPackActiveBloom() && (bloomThreats >= 3 || bloomEmergency || heavyweight),
+                        "Requires three threats, family at 35% health with a threat, or a primary threat with 60 maximum health; no active stance, pack Bloom, or lockout.",
+                        () -> this.tryStartTwilightBloom(level)),
+                StaffAbility.passive("violet_strike", "Violet Strike", "The original 30% weakening proc remains tied to successful real melee attacks."));
+    }
+
 }

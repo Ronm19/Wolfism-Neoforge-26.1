@@ -2268,4 +2268,36 @@ public final class RiftWolf extends AbstractWolfismWolf {
     public boolean isRiftFieldActive() {
         return this.riftFieldTicks > 0;
     }
+
+    /** Menu requests reuse original ability state; automatic AI is unchanged. */
+    @Override
+    public java.util.List<net.ronm19.wolfism.staff.StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return super.wolfStaffAbilities();
+        LivingEntity target = this.getTarget();
+        LivingEntity owner = this.getOwner();
+        boolean stepReady = this.isRelevantRiftThreat(target) && this.distanceToSqr(target) >= RIFT_STEP_MIN_RANGE * RIFT_STEP_MIN_RANGE
+                && this.distanceToSqr(target) <= RIFT_STEP_MAX_RANGE * RIFT_STEP_MAX_RANGE
+                && (!this.getSensing().hasLineOfSight(target) || this.distanceToSqr(target) >= 64.0D || Math.abs(target.getY() - this.getY()) > 1.5D);
+        boolean passageReady = owner != null && owner.isAlive() && owner.level() == level && target == null
+                && this.activeRiftPassageTicks <= 0 && this.riftFieldTicks <= 0 && isInsideRiftPassageRange(this.distanceToSqr(owner))
+                && (!this.getSensing().hasLineOfSight(owner) || this.distanceToSqr(owner) >= 324.0D);
+        java.util.List<LivingEntity> threats = this.findRiftThreats(level, this.position(), RIFT_FIELD_RADIUS);
+        boolean fieldReady = this.riftFieldTicks <= 0 && (threats.size() >= 3
+                || threats.size() >= 2 && threats.stream().anyMatch(this::isTargetingRiftFamily));
+        return java.util.List.of(
+                net.ronm19.wolfism.staff.StaffAbility.attempted("rift_step", "Rift Step", "Use the existing safe tactical combat reposition.",
+                        Math.max(this.abilityLockoutTicks, this.riftStepCooldownTicks), stepReady,
+                        "Needs a valid target in step range with blocked sight, meaningful separation or awkward height; landing safety is checked on use.",
+                        () -> this.tryRiftStep(level)),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("banish", "Banish", "Use the existing short-range displacement of a family threat.",
+                        Math.max(this.abilityLockoutTicks, this.banishCooldownTicks), this.findBanishThreat(level) != null,
+                        "Needs a nearby valid threat to Rift or her family; safe landing is checked on use.", () -> this.tryBanishThreat(level)),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("rift_passage", "Rift Passage", "Open the existing temporary two-way passage to the owner.",
+                        this.riftPassageCooldownTicks, passageReady,
+                        "Needs non-combat owner separation within Passage range, no active field/passage and safe portal positions.", () -> this.tryOpenPassageToOwner(level)),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("rift_field", "Rift Field", "Start the existing battlefield crowd-displacement field.",
+                        Math.max(this.abilityLockoutTicks, this.riftFieldCooldownTicks), fieldReady,
+                        "Needs at least three threats, or two threats targeting family, with no active field.", () -> this.tryStartRiftField(level)),
+                net.ronm19.wolfism.staff.StaffAbility.passive("rift_rescue", "Emergency Rescue and Owner Return", "Emergency family protection and owner catch-up remain automatic through their existing safety checks."));
+    }
 }

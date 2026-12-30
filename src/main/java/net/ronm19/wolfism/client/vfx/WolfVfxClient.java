@@ -1,26 +1,9 @@
 package net.ronm19.wolfism.client.vfx;
 
-import com.lowdragmc.photon.client.fx.FX;
-import com.lowdragmc.photon.client.fx.FXRuntime;
-import com.lowdragmc.photon.client.gameobject.emitter.data.EmissionSetting;
-import com.lowdragmc.photon.client.gameobject.emitter.data.MaterialSetting;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.TextureMaterial;
-import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
-import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction3;
-import com.lowdragmc.photon.client.gameobject.emitter.data.number.RandomConstant;
-import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.Gradient;
-import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.Curve;
-import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.ECBCurves;
-import com.lowdragmc.photon.client.gameobject.emitter.data.shape.Sphere;
-import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleConfig;
-import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
-import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleRendererSetting;
-import com.mojang.blaze3d.platform.DestFactor;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -35,10 +18,8 @@ import net.ronm19.wolfism.vfx.WolfVfxPhase;
 import net.ronm19.wolfism.vfx.WolfVfxProfile;
 import net.ronm19.wolfism.vfx.WolfVfxProfile.Motif;
 import net.ronm19.wolfism.vfx.WolfVfxStyle;
-import org.joml.Vector2f;
-import org.joml.Vector3f;
 
-/** Layered Photon presentation with explicit silhouettes and bounded visibility. Client-only. */
+/** Layered native particle presentation with explicit silhouettes and bounded visibility. Client-only. */
 @EventBusSubscriber(modid = Wolfism.MOD_ID, value = Dist.CLIENT)
 public final class WolfVfxClient {
     static final int MAX_ACTIVE_EFFECTS = 80;
@@ -54,7 +35,7 @@ public final class WolfVfxClient {
     private static ClientLevel previousLevel;
     private static int effectsThisTick;
 
-    private record LiveEffect(FXRuntime runtime, int cost, long source, boolean signature, int priority, long born, boolean emergency) {}
+    private record LiveEffect(WolfVfxRuntime runtime, int cost, long source, boolean signature, int priority, long born, boolean emergency) {}
 
     private WolfVfxClient() {}
     private static int activeEmergencyEffects() { return (int) ACTIVE.stream().filter(LiveEffect::emergency).count(); }
@@ -90,8 +71,7 @@ public final class WolfVfxClient {
         clientTick++;
         var level = Minecraft.getInstance().level;
         if (level != previousLevel) {
-            for (var effect : ACTIVE) effect.runtime().destroy(true);
-            ACTIVE.clear();
+            clearEffects();
             PENDING.removeIf(p -> level == null || !p.dimension().equals(level.dimension().identifier()));
             EMERGENCY_ARRIVAL.keySet().removeIf(p -> !PENDING.contains(p));
             previousLevel = level;
@@ -131,7 +111,7 @@ public final class WolfVfxClient {
 
     static int tickLimit(int quality) { return quality == 2 ? 3 : quality == 1 ? 8 : 16; }
 
-    static FXRuntime play(WolfVfxPayload payload) {
+    static WolfVfxRuntime play(WolfVfxPayload payload) {
         var minecraft = Minecraft.getInstance();
         var level = minecraft.level;
         if (level == null || minecraft.player == null
@@ -164,7 +144,8 @@ public final class WolfVfxClient {
         if (ACTIVE.size() >= MAX_ACTIVE_EFFECTS && (!signature || !retireDecoration())) {
             reject(payload); return null;
         }
-        var fx = new FX();
+        if (!WolfVfxRender.ready()) { reject(payload); return null; }
+        var layers = new ArrayList<WolfVfxRuntime.Layer>();
         var profile = WolfVfxProfile.of(payload.species());
         boolean generic = payload.species().equals("generic");
         boolean glow = generic ? !payload.style().smoke() : profile.magical() && !payload.style().smoke();
@@ -177,33 +158,37 @@ public final class WolfVfxClient {
         int lifetime = emergency ? 8 : lifetime(payload, pressure);
         float size = emergency ? .14f : payload.phase() == WolfVfxPhase.PASSIVE ? .038f : sampled ? .045f : .075f;
         boolean mist = !emergency && payload.style().smoke() && !sampled && payload.phase() != WolfVfxPhase.IMPACT;
+        // Ordinary hits and trails retain their quiet footprint. Strong signatures
+        // get a sharper accent only while particle settings and crowd pressure allow.
+        boolean ultimate = payload.phase() == WolfVfxPhase.ULTIMATE;
+        boolean majorCast = payload.phase() == WolfVfxPhase.CAST && payload.count() >= 12;
+        boolean dramatic = !emergency && signature && pressure == 0 && quality < 2 && (ultimate || majorCast);
+        float emphasis = dramatic ? (ultimate ? 1.45f : 1.22f) : 1;
         String texture = emergency ? "white" : mist ? "smoke" : motif == Motif.CLAW || motif == Motif.FANG || motif == Motif.SHARD ? "laser" : glow ? "circle" : "white";
         int coreCount = Math.max(1, Math.min(32, geometry.size()) / (quality + 1));
         // Keep enough authored samples for a recognisable outline, including both
         // beam endpoints; shed delayed flecks and redundant glints before the contour.
         if (pressure > 0) coreCount = Math.min(coreCount, signature ? (pressure == 2 ? 8 : 12) : (pressure == 2 ? 2 : 4));
         if (emergency) coreCount = EMERGENCY_PARTICLES;
-        var core = emitter("silhouette", texture, emergency ? blend(primary, accent, .7f) : primary, coreCount, lifetime, size, !emergency && glow, emergency ? .95f : mist ? .26f : glow ? .48f : .7f);
-        core.config.shape.setShape(new WolfGeometryShape(geometry, false));
-        if (texture.equals("laser")) {
-            core.config.setStartSize(new NumberFunction3(size * .5f, size * 3.8f, size));
-            core.config.setStartRotation(new NumberFunction3(NumberFunction.constant(0), NumberFunction.constant(0), new RandomConstant(-35, 35)));
-        }
-        if (mist) core.config.setStartSize(new NumberFunction3(.28f, .28f, .28f));
-        fx.getFxData().objects().add(core);
+        layers.add(layer(texture, emergency ? blend(primary, accent, .7f) : primary,
+                coreCount, lifetime, mist ? .28f : size * emphasis, !emergency && glow,
+                emergency ? .95f : mist ? .26f : glow ? (dramatic ? .6f : .48f) : (dramatic ? .8f : .7f),
+                0, false, false, 1, .15f, geometry));
 
         if (!emergency && pressure == 0 && quality < 2 && payload.phase() != WolfVfxPhase.PASSIVE && (!sampled || geometry.size() > 2)) {
             int glints = Math.max(2, Math.min(8, geometry.size() / 2));
-            var highlights = emitter("accent", "circle", accent, glints, Math.max(8, lifetime - 4), size * .48f, glow, .36f);
-            highlights.config.setStartDelay(NumberFunction.constant(2));
-            highlights.config.shape.setShape(new WolfGeometryShape(geometry, false));
-            fx.getFxData().objects().add(highlights);
+            // Reuse at most two existing accent particles for a three-tick flare;
+            // the flash adds no particle cost and never changes rescue confirmations.
+            int flashes = dramatic ? Math.min(2, glints - 1) : 0;
+            if (flashes > 0) {
+                layers.add(layer("circle", accent, flashes, 3, Math.min(.18f, size * (ultimate ? 1.9f : 1.45f)),
+                        glow, .62f, 0, false, false, 1.15f, .2f, geometry));
+            }
+            layers.add(layer("circle", accent, glints - flashes, Math.max(8, lifetime - 4), size * (dramatic ? .55f : .48f),
+                    glow, dramatic ? .46f : .36f, 2, false, false, 1, .15f, geometry));
             if (!sampled) {
-                var dust = emitter("settling_flecks", "white", primary, quality == 0 ? 6 : 3, lifetime, .024f, false, .55f);
-                dust.config.setStartDelay(NumberFunction.constant(3));
-                dust.config.setStartSpeed(NumberFunction.constant(.5f));
-                dust.config.shape.setShape(new WolfGeometryShape(geometry, true));
-                fx.getFxData().objects().add(dust);
+                layers.add(layer("white", primary, quality == 0 ? 6 : 3, lifetime, .024f,
+                        false, .55f, 3, true, false, 1, .15f, geometry));
             }
         }
         // Area boundaries convey range, so retain this one-particle edge even when
@@ -211,15 +196,10 @@ public final class WolfVfxClient {
         if (!emergency && !sampled && glow && quality < 2 && (payload.phase() == WolfVfxPhase.ULTIMATE
                 || payload.phase() == WolfVfxPhase.AREA || pressure == 0 && motif == Motif.HALO && payload.phase() == WolfVfxPhase.CAST)) {
             float radius = Math.clamp(Math.max(payload.spreadX(), payload.spreadZ()), .45f, 3.5f);
-            var ring = emitter("area_edge", "ring", accent, 1, Math.min(lifetime, 20), radius, true, .3f);
-            ring.config.renderer.setRenderMode(ParticleRendererSetting.Mode.Horizontal);
-            ring.config.shape.setShape(new WolfGeometryShape(List.of(new Vec3(0, -.12, 0)), false));
-            var expansion = curve(.75f, 1.65f);
-            ring.config.sizeOverLifetime.setSize(new NumberFunction3(expansion, expansion, expansion));
-            fx.getFxData().objects().add(ring);
+            layers.add(layer("ring", accent, 1, Math.min(lifetime, 20), radius, true,
+                    dramatic ? .4f : .3f, 0, false, true, .75f, 1.65f, List.of(new Vec3(0, -.12, 0))));
         }
-        int cost = fx.getFxData().objects().stream().filter(ParticleEmitter.class::isInstance)
-                .map(ParticleEmitter.class::cast).mapToInt(p -> p.config.getMaxParticles()).sum();
+        int cost = layers.stream().mapToInt(WolfVfxRuntime.Layer::count).sum();
         int activeCost = reservedParticles();
         int budgetCost = emergency ? activeCost : ACTIVE.stream().filter(e -> !e.emergency()).mapToInt(LiveEffect::cost).sum();
         int budgetLimit = emergency ? MAX_ACTIVE_PARTICLES : MAX_ACTIVE_PARTICLES - EMERGENCY_SLOTS * EMERGENCY_PARTICLES;
@@ -229,9 +209,8 @@ public final class WolfVfxClient {
         }
         if (budgetCost + cost > budgetLimit || activeCost + cost > MAX_ACTIVE_PARTICLES) { reject(payload); return null; }
         effectsThisTick++;
-        var runtime = fx.createInternalRuntime();
-        runtime.getRoot().updatePos(new Vector3f((float) payload.x(), (float) payload.y(), (float) payload.z()));
-        runtime.emit(() -> level);
+        var runtime = new WolfVfxRuntime(level, new Vec3(payload.x(), payload.y(), payload.z()), layers);
+        runtime.emit();
         ACTIVE.add(new LiveEffect(runtime, cost, payload.sourceKey(), signature, payload.presentationPriority(), now, emergency));
         if (emergency) EMERGENCY_ARRIVAL.remove(payload);
         return runtime;
@@ -347,45 +326,23 @@ public final class WolfVfxClient {
         return result;
     }
 
-    private static ParticleEmitter emitter(String name, String texture, int color, int count,
-            int lifetime, float size, boolean glow, float opacity) {
-        var emitter = new ParticleEmitter();
-        emitter.setName("wolfism_" + name);
-        var config = emitter.config;
-        config.setDuration(1);
-        config.setLooping(false);
-        config.setMaxParticles(count);
-        config.setSimulationSpace(ParticleConfig.Space.World);
-        config.setStartLifetime(NumberFunction.constant(lifetime));
-        config.setStartSpeed(NumberFunction.constant(0));
-        config.setStartSize(new NumberFunction3(size, size, size));
-        config.setStartColor(NumberFunction.color(color));
-        config.emission.setEmissionRate(NumberFunction.constant(0));
-        var burst = new EmissionSetting.Burst();
-        burst.setCount(NumberFunction.constant(count));
-        config.emission.getBursts().add(burst);
-        config.colorOverLifetime.setEnable(true);
-        config.colorOverLifetime.setColor(fade(opacity));
-        config.sizeOverLifetime.setEnable(true);
-        var shrink = curve(1, .15f);
-        config.sizeOverLifetime.setSize(new NumberFunction3(shrink, shrink, shrink));
-        config.physics.setEnable(false);
-        var material = new TextureMaterial(Identifier.fromNamespaceAndPath("photon", "textures/particle/" + texture + ".png"));
-        material.setDiscardThreshold(.01f);
-        var setting = new MaterialSetting(material);
-        setting.setCull(false); setting.setDepthTest(true); setting.setDepthMask(false);
-        if (glow) setting.getBlendMode().setDstColorFactor(DestFactor.ONE);
-        config.renderer.getMaterials().clear(); config.renderer.getMaterials().add(setting);
-        return emitter;
+    private static WolfVfxRuntime.Layer layer(String texture, int color, int count,
+            int lifetime, float size, boolean glow, float opacity, int delay,
+            boolean outward, boolean horizontal, float startScale, float endScale, List<Vec3> points) {
+        String sprite = switch (texture) {
+            case "circle" -> "native_glint";
+            case "ring" -> "native_ring";
+            case "smoke" -> "native_mist";
+            case "laser" -> "native_streak";
+            default -> "native_fleck";
+        };
+        return new WolfVfxRuntime.Layer(sprite, color, count, lifetime, size, glow,
+                opacity, delay, outward, horizontal, startScale, endScale, points);
     }
 
-    private static Gradient fade(float opacity) {
-        var gradient = new Gradient(0xFFFFFFFF);
-        var alpha = gradient.getGradientColor().getAP();
-        alpha.clear();
-        alpha.add(new Vector2f(0, 0)); alpha.add(new Vector2f(.08f, opacity));
-        alpha.add(new Vector2f(.42f, opacity * .7f)); alpha.add(new Vector2f(1, 0));
-        return gradient;
+    static void clearEffects() {
+        for (var effect : ACTIVE) effect.runtime().destroy(true);
+        ACTIVE.clear();
     }
 
     private static int blend(int a, int b, float factor) {
@@ -395,9 +352,4 @@ public final class WolfVfxClient {
         return 0xFF000000 | r << 16 | g << 8 | blue;
     }
 
-    private static Curve curve(float start, float end) {
-        float max = Math.max(start, end);
-        return new Curve(0, max, 0, max, "lifetime", "scale",
-                new ECBCurves(0, start / max, .25f, start / max, .75f, end / max, 1, end / max));
-    }
 }

@@ -517,4 +517,28 @@ public final class SkeletonWolf extends AbstractWolfismWolf {
         // asks whether the outside world is dark.
         return level.getLevel().isDarkOutside();
     }
+
+    /** Manual menu adapter; original automatic methods remain unchanged. */
+    @Override
+    public java.util.List<net.ronm19.wolfism.staff.StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return super.wolfStaffAbilities();
+        LivingEntity target = this.getPrimarySkeletonTarget();
+        return java.util.List.of(
+                net.ronm19.wolfism.staff.StaffAbility.attempted("bone_shot", "Bone Shot", "Fire the existing physical bone projectile.",
+                        Math.max(this.abilityLockoutTicks, this.getBrain().getMemory(ModMemoryModuleTypes.SKELETON_BONE_SHOT_COOLDOWN.get()).orElse(0)),
+                        this.volleyShotsRemaining <= 0 && this.isValidRangedTarget(target, 5.5D, BONE_SHOT_MAX_RANGE), "Needs a valid ranged target in line of sight and no active volley.", () -> this.tryBoneShot(level)),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("bone_rattle", "Bone Rattle", "Use the existing close-range defensive reposition.",
+                        Math.max(this.abilityLockoutTicks, this.getBrain().getMemory(ModMemoryModuleTypes.SKELETON_BONE_RATTLE_COOLDOWN.get()).orElse(0)),
+                        target != null && this.distanceToSqr(target) <= BONE_RATTLE_RANGE * BONE_RATTLE_RANGE,
+                        "Needs a valid nearby combat target.", () -> this.tryBoneRattle(level)),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("skeletal_volley", "Skeletal Volley", "Start the existing three-projectile volley.",
+                        Math.max(this.abilityLockoutTicks, this.getBrain().getMemory(ModMemoryModuleTypes.SKELETON_VOLLEY_COOLDOWN.get()).orElse(0)),
+                        this.volleyShotsRemaining <= 0 && this.isValidRangedTarget(target, 6.0D, BONE_SHOT_MAX_RANGE),
+                        "Needs a valid ranged target and no active volley.", () -> this.trySkeletalVolley(level)),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("marrow_guard", "Marrow Guard", "Use the existing low-health combat defense.",
+                        this.getBrain().getMemory(ModMemoryModuleTypes.SKELETON_MARROW_GUARD_COOLDOWN.get()).orElse(0),
+                        target != null && this.getHealth() / this.getMaxHealth() <= MARROW_GUARD_HEALTH_RATIO,
+                        "Needs low health and a valid combat target.", () -> this.tryMarrowGuard(level)),
+                net.ronm19.wolfism.staff.StaffAbility.passive("splinter_bite", "Splinter Bite", "The existing bite consequences remain automatic on successful attacks."));
+    }
 }

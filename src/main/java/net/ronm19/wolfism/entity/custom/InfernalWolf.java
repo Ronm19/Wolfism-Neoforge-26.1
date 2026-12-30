@@ -1,5 +1,7 @@
 package net.ronm19.wolfism.entity.custom;
 
+import net.ronm19.wolfism.staff.StaffAbility;
+
 import net.ronm19.wolfism.vfx.WolfVfx;
 
 import com.google.common.collect.ImmutableList;
@@ -1715,5 +1717,30 @@ public final class InfernalWolf extends AbstractWolfismWolf {
 
     private static int clamp(int value, int min, int max) {
         return Math.max(min, Math.min(max, value));
+    }
+
+    // Manual Staff intents share existing state; automatic AI remains active.
+
+    @Override
+    public java.util.List<StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return java.util.List.of();
+        LivingEntity target = getTarget();
+        boolean valid = target != null && target.level() == level && target.isAlive() && isValidInfernalCombatTarget(target);
+        boolean family = !level.getEntitiesOfClass(LivingEntity.class, getBoundingBox().inflate(ARENA_RADIUS), this::isInfernalArenaFamilyTarget).isEmpty();
+        return java.util.List.of(
+            StaffAbility.attempted("infernal_arena", "Infernal Arena", "Protect nearby family during combat with the existing arena.",
+                arenaCooldownTicks, arenaTicks <= 0 && family && (valid || hasFamilyDefenseEmergency()),
+                "Needs nearby family and combat or a family emergency.", () -> { tryStartArena(level); return arenaTicks > 0; }),
+            StaffAbility.attempted("infernal_rage", "Infernal Rage", "Enter the existing rage against the current combat target.",
+                rageCooldownTicks, rageTicks <= 0 && valid, "Needs a current valid enemy and no active rage.", () -> { tryStartRage(level); return rageTicks > 0; }),
+            StaffAbility.attempted("infernal_strike", "Infernal Strike", "Launch the existing ground strike; pack reservations and safety remain enforced.",
+                strikeCooldownTicks, canStartInfernalStrikeAgainst(target), "Needs a visible non-Creeper enemy in strike range, firm ground and an unreserved target.", () -> beginInfernalStrike(target)),
+            StaffAbility.attempted("infernal_souls", "Infernal Souls", "Gather existing combat soul stacks against a crowd or major target.",
+                soulsCooldownTicks, soulsTicks <= 0 && valid && (countNearbyHostileThreats(10) >= 3 || target.getMaxHealth() >= 35),
+                "Needs three nearby hostiles or a major current target.", () -> { tryStartInfernalSouls(level); return soulsTicks > 0; }),
+            StaffAbility.attempted("meteor_shower", "Meteor Shower", "Call the existing ultimate after sustained combat against a battlefield or boss.",
+                meteorShowerCooldownTicks, meteorShowerTicks <= 0 && combatTicks >= 60 && valid
+                        && (countNearbyHostileThreats(16) >= 4 || target.getMaxHealth() >= 60),
+                "Needs sustained combat and four hostiles or a boss-like target.", () -> { tryStartMeteorShower(level); return meteorShowerTicks > 0; }));
     }
 }

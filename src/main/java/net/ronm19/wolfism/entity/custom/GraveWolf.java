@@ -1,5 +1,7 @@
 package net.ronm19.wolfism.entity.custom;
 
+import net.ronm19.wolfism.staff.StaffAbility;
+
 import net.ronm19.wolfism.vfx.WolfVfx;
 
 import com.google.common.collect.ImmutableList;
@@ -1129,4 +1131,35 @@ public final class GraveWolf extends AbstractWolfismWolf {
             this.clearAdultState();
         }
     }
+    // Manual Staff requests reuse the normal ability lifecycle; automatic AI remains unchanged.
+
+    @Override
+    public java.util.List<StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return java.util.List.of();
+        boolean ready = this.canUseActiveWolfismAbility() && this.abilityLockoutTicks <= 0;
+        LivingEntity target = this.getTarget();
+        boolean combatStep = this.isRelevantGraveThreat(target)
+                && this.distanceToSqr(target) >= SOUL_STEP_MIN_RANGE * SOUL_STEP_MIN_RANGE
+                && this.distanceToSqr(target) <= SOUL_STEP_MAX_RANGE * SOUL_STEP_MAX_RANGE
+                && (!this.getSensing().hasLineOfSight(target) || this.distanceToSqr(target) >= 8.0D * 8.0D);
+        boolean stepContext = combatStep || this.findCriticalFamily(level) != null;
+        java.util.List<LivingEntity> threats = this.findGraveThreats(level, GRAVEYARD_RADIUS);
+        boolean graveyardContext = !threats.isEmpty() && (threats.size() >= 3
+                || threats.size() >= 2 && threats.stream().anyMatch(this::isTargetingProtectedFamily)
+                || this.isRelevantGraveThreat(target) && this.distanceToSqr(target) <= GRAVEYARD_RADIUS * GRAVEYARD_RADIUS
+                && target.getMaxHealth() >= 50.0F);
+        String lockout = this.abilityLockoutTicks > 0 ? "Another Grave action is finishing. " : "";
+        return java.util.List.of(
+                StaffAbility.attempted("soul_step", "Soul Step", "Use the original safe flank or critical-family relocation. Requires one soul; this existing ability does not consume it.",
+                        this.soulStepCooldownTicks, ready && this.hasSouls(1) && stepContext,
+                        lockout + "Requires one soul and a useful combat flank or distant critical family. A safe landing must exist.",
+                        () -> this.trySoulStep(level)),
+                StaffAbility.attempted("graveyard", "Graveyard", "Spend two souls to create the original hostile-control field.",
+                        this.graveyardCooldownTicks, ready && this.graveyardTicks <= 0 && this.hasSouls(GRAVEYARD_SOUL_COST) && graveyardContext,
+                        lockout + "Requires two souls, no active field, and three nearby threats, two threatening family, or a nearby hostile target with 50 maximum health.",
+                        () -> this.tryStartGraveyard(level)),
+                StaffAbility.passive("soul_collector", "Soul Collector", "Souls are earned only through the existing real-death collection rules."),
+                StaffAbility.passive("death_interception", "Death Interception", "Actual lethal-family damage triggers the original rescue, spending its souls, health cost, and cooldown. It cannot be forced manually."));
+    }
+
 }

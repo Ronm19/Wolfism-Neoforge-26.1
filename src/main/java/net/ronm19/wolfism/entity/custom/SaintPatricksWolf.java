@@ -1,5 +1,7 @@
 package net.ronm19.wolfism.entity.custom;
 
+import net.ronm19.wolfism.staff.StaffAbility;
+
 import net.ronm19.wolfism.vfx.WolfVfx;
 
 import java.time.LocalDate;
@@ -1083,4 +1085,30 @@ public final class SaintPatricksWolf extends AbstractWolfismHolidayWolf {
         this.fortuneCooldown = Math.max(0, input.getIntOr("SaintPatricksFortuneCooldown", 0));
         cancelLuckStates();
     }
+    // Manual Staff requests reuse the normal ability lifecycle; automatic AI remains unchanged.
+
+    @Override
+    public java.util.List<StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return java.util.List.of();
+        boolean ready = this.canUseActiveWolfismAbility() && this.canProvideSaintPatricksSupport() && this.fortuneTicks <= 0;
+        int hostiles = this.getBrain().getMemory(ModMemoryModuleTypes.SAINT_PATRICKS_HOSTILE_COUNT.get()).orElse(0);
+        int injured = this.getBrain().getMemory(ModMemoryModuleTypes.SAINT_PATRICKS_INJURED_FAMILY_COUNT.get()).orElse(0);
+        LivingEntity critical = this.getBrain().getMemory(ModMemoryModuleTypes.SAINT_PATRICKS_CRITICAL_FAMILY.get()).orElse(null);
+        BlockPos treasure = this.getBrain().getMemory(ModMemoryModuleTypes.SAINT_PATRICKS_TREASURE_POS.get()).orElse(null);
+        String active = this.fortuneTicks > 0 ? "Fortune's Favor is already active. " : "";
+        return java.util.List.of(
+                StaffAbility.action("pot_of_gold", "Pot of Gold", "Create the existing support field near family or a sensed treasure.",
+                        this.potCooldown, ready && this.potTicks == 0 && (hostiles >= 2 || this.isOwnerCloseToTreasure(treasure)),
+                        active + "Requires two sensed threats or the owner near sensed treasure, and no active pot.",
+                        () -> this.startPotOfGold(level, this.choosePotCenter(treasure, hostiles > 0))),
+                StaffAbility.action("fortunes_favor", "Fortune's Favor", "Begin the original luck and protection ultimate.",
+                        this.fortuneCooldown, ready && (critical != null || hostiles >= 4 && injured >= 1),
+                        active + "Requires critical family, or four sensed threats and injured family.", () -> this.startFortunesFavor(level)),
+                StaffAbility.passive("lucky_presence", "Lucky Presence", "The nearby luck aura remains automatic."),
+                StaffAbility.passive("four_leaf_sense", "Four-Leaf Sense", "Treasure sensing and guidance remain automatic exploration behavior."),
+                StaffAbility.passive("lucky_break", "Lucky Break", "Damage reactions retain their original chance, pity state, and recipient cooldowns."),
+                StaffAbility.passive("lucky_find", "Lucky Find", "Bonus finds still require the existing real combat and loot conditions."),
+                StaffAbility.passive("holiday_recovery", "Holiday Recovery", "Lethal protection and recovery remain automatic; the Staff cannot start or skip recovery."));
+    }
+
 }

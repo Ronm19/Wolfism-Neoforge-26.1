@@ -1,5 +1,7 @@
 package net.ronm19.wolfism.entity.custom;
 
+import net.ronm19.wolfism.staff.StaffAbility;
+
 import net.ronm19.wolfism.vfx.WolfVfx;
 
 import com.google.common.collect.ImmutableList;
@@ -1435,5 +1437,28 @@ public final class AshWolf extends AbstractWolfismWolf {
 
         ashenTargets.clear();
         cancelAllAshActivity();
+    }
+
+    // Manual Staff intents share existing state; automatic AI remains active.
+
+    @Override
+    public java.util.List<StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return java.util.List.of();
+        LivingEntity target = this.getTarget();
+        boolean threat = target != null && target.level() == level && isValidAshThreat(target);
+        int hostiles = getHostileCount(), clustered = getClusterSize();
+        LivingEntity ranged = getRangedThreat(), vulnerable = getVulnerableFamily();
+        return java.util.List.of(
+            StaffAbility.attempted("ash_cloud", "Ash Cloud", "Obscure the current enemy with the existing cloud.",
+                ashCloudCooldownTicks, threat && (clustered >= 2 || ranged != null), "Needs a current enemy and clustered or ranged pressure.", () -> startAshCloud(level, target)),
+            StaffAbility.attempted("ash_step", "Ash Step", "Evade pressure using the existing smoke dash.",
+                ashStepCooldownTicks, threat && shouldUseAshStep(getFocusingCount(), target), "Needs multiple enemies focusing Ash, or low health near the current enemy.", () -> startAshStep(level, target)),
+            StaffAbility.attempted("smoke_veil", "Smoke Veil", "Protect nearby family from ranged pressure.",
+                smokeVeilCooldownTicks, threat && ranged != null && (vulnerable != null || isThreateningAshFamily(ranged)), "Needs a ranged threat endangering family.", () -> startSmokeVeil(level)),
+            StaffAbility.attempted("cinderstorm", "Cinderstorm", "Create the existing ember cyclone around the current enemy.",
+                cinderstormCooldownTicks, threat && (clustered >= 4 || getBurningThreat() != null && hostiles >= 3), "Needs four clustered foes, or a burning threat among three enemies.", () -> startCinderstorm(level, target)),
+            StaffAbility.attempted("ashes_to_ashes", "Ashes to Ashes", "The ultimate smoke field replaces smaller smoke fields.",
+                ashesToAshesCooldownTicks, threat && ashesToAshesTicks <= 0 && shouldStartAshesToAshes(hostiles, clustered, ranged, vulnerable), "Needs a major battle or the existing family emergency conditions.", () -> startAshesToAshes(level)),
+            StaffAbility.passive("ashen_memory", "Ashen Memory", "Ash's existing memory and environmental responses remain automatic."));
     }
 }

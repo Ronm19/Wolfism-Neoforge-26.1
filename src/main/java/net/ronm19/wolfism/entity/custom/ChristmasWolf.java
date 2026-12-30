@@ -1,5 +1,7 @@
 package net.ronm19.wolfism.entity.custom;
 
+import net.ronm19.wolfism.staff.StaffAbility;
+
 import net.ronm19.wolfism.vfx.WolfVfx;
 
 import java.time.LocalDate;
@@ -848,4 +850,38 @@ public final class ChristmasWolf extends AbstractWolfismHolidayWolf {
         giftCooldown = Math.max(0, input.getIntOr("ChristmasGiftCooldown", GIFT_COOLDOWN));
         cancelChristmasStates();
     }
+    // Manual Staff requests reuse the normal ability lifecycle; automatic AI remains unchanged.
+
+    @Override
+    public java.util.List<StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return java.util.List.of();
+        boolean ready = this.canUseActiveWolfismAbility() && this.canProvideChristmasSupport() && this.spiritTicks <= 0;
+        int hostiles = this.getBrain().getMemory(ModMemoryModuleTypes.CHRISTMAS_HOSTILE_COUNT.get()).orElse(0);
+        int injured = this.getBrain().getMemory(ModMemoryModuleTypes.CHRISTMAS_INJURED_FAMILY_COUNT.get()).orElse(0);
+        int cold = this.getBrain().getMemory(ModMemoryModuleTypes.CHRISTMAS_COLD_FAMILY_COUNT.get()).orElse(0);
+        int incoming = this.getBrain().getMemory(ModMemoryModuleTypes.CHRISTMAS_INCOMING_PROJECTILE_COUNT.get()).orElse(0);
+        java.util.List<LivingEntity> family = this.getChristmasFamily(level, FAMILY_SENSE_RADIUS);
+        LivingEntity patient = this.chooseHealthPatient(family, ChristmasSupportRules.PRESENT_HEALTH_FRACTION, SUPPORT_RADIUS);
+        LivingEntity critical = this.chooseHealthPatient(family, ChristmasSupportRules.CRITICAL_HEALTH_FRACTION, SPIRIT_RADIUS);
+        String active = this.spiritTicks > 0 ? "Spirit of Christmas is already active. " : "";
+        return java.util.List.of(
+                StaffAbility.action("christmas_cheer", "Christmas Cheer", "Apply the existing family regeneration and protection package.",
+                        this.cheerCooldown, ready && (injured > 0 || hostiles >= 2),
+                        active + "Requires an injured family member or two sensed threats.", () -> this.startChristmasCheer(level)),
+                StaffAbility.action("winter_guard", "Winter Guard", "Begin the existing winter and projectile protection.",
+                        this.guardCooldown, ready && (incoming > 0 || cold > 0),
+                        active + "Requires sensed incoming projectiles or cold family.", () -> this.startWinterGuard(level)),
+                StaffAbility.action("present_drop", "Present Drop", "Place the existing healing present at the most injured eligible nearby patient.",
+                        this.presentCooldown, ready && this.presentTicks == 0 && patient != null,
+                        active + "Requires an eligible injured patient in support range and no active present.",
+                        () -> this.startPresentDrop(level, patient)),
+                StaffAbility.action("spirit_of_christmas", "Spirit of Christmas", "Begin the original family support ultimate and timed pulses.",
+                        this.spiritCooldown, ready && (critical != null || hostiles >= 4 && injured >= 2),
+                        active + "Requires a critical nearby patient, or four sensed threats and two injured family members.",
+                        () -> this.startSpiritOfChristmas(level)),
+                StaffAbility.passive("holiday_warmth", "Holiday Warmth", "Nearby family support retains its automatic pulse and recipient limits."),
+                StaffAbility.passive("gift_of_christmas", "Gift of Christmas", "Quiet-time gifts remain automatic, with the existing owner and wolf cooldowns."),
+                StaffAbility.passive("holiday_recovery", "Holiday Recovery", "Lethal protection and recovery remain automatic; the Staff cannot start or skip recovery."));
+    }
+
 }

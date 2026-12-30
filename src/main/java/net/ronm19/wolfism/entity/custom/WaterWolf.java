@@ -817,4 +817,25 @@ public final class WaterWolf extends AbstractWolfismWaterAnimal {
         }
         return false;
     }
+
+    /** Menu requests reuse original ability state; automatic AI is unchanged. */
+    @Override
+    public java.util.List<net.ronm19.wolfism.staff.StaffAbility> wolfStaffAbilities() {
+        return java.util.List.of(
+                net.ronm19.wolfism.staff.StaffAbility.attempted("pressure_wave", "Pressure Wave", "Use the existing family-safe underwater radial pulse.",
+                        this.getBrain().getMemory(ModMemoryModuleTypes.WATER_PRESSURE_WAVE_COOLDOWN.get()).orElse(0),
+                        this.canStartPressureWave(), "Needs water and multiple nearby threats or a family member in underwater danger.", this::performPressureWave),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("bubble_shelter", "Bubble Shelter", "Raise the existing underwater breathing shelter.",
+                        this.getBrain().getMemory(ModMemoryModuleTypes.WATER_BUBBLE_SHELTER_COOLDOWN.get()).orElse(0),
+                        this.isInWater() && !this.isBubbleShelterActive(), "Needs water and no active Bubble Shelter.", this::beginBubbleShelter),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("current_dash", "Current Dash", "Start the existing underwater interception. Damage occurs only when the physical dash reaches its target.",
+                        this.getBrain().getMemory(ModMemoryModuleTypes.WATER_CURRENT_DASH_COOLDOWN.get()).orElse(0),
+                        this.canStartCurrentDashAgainst(this.getTarget())
+                                && !this.isWolfStaffGoalRunning(net.ronm19.wolfism.entity.ai.goal.WaterCurrentDashGoal.class)
+                                && this.canAdmitWolfStaffGoal(net.ronm19.wolfism.entity.ai.goal.WaterCurrentDashGoal.class),
+                        "Needs a valid underwater target in dash range, no pack reservation and no active dash or higher-priority movement.",
+                        () -> this.startWolfStaffGoal(net.ronm19.wolfism.entity.ai.goal.WaterCurrentDashGoal.class)),
+                net.ronm19.wolfism.staff.StaffAbility.passive("water_rescue", "Water Rescue",
+                        "Urgent underwater family rescue remains automatic through the existing rescue movement AI."));
+    }
 }

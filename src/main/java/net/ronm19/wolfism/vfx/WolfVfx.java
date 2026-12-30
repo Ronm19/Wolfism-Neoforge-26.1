@@ -66,7 +66,7 @@ public final class WolfVfx {
             double x, double y, double z, int count, double sx, double sy, double sz, double speed) {
         var style = WolfVfxStyle.fromParticle(particle);
         // Hearts, status icons, dust colors, block/item fragments and directed velocity
-        // retain their exact data. Sampled count-one paths now use one batched Photon shape.
+        // retain their exact data. Sampled count-one paths now use one batched native contour.
         if (style == null || count <= 0) return level.sendParticles(particle, x, y, z, count, sx, sy, sz, speed);
         var source = TICK_SOURCE.get();
         int sourceId = source != null && source.level() == level ? source.getId() : 0;

@@ -1,5 +1,7 @@
 package net.ronm19.wolfism.entity.custom;
 
+import net.ronm19.wolfism.staff.StaffAbility;
+
 import net.ronm19.wolfism.vfx.WolfVfx;
 import net.neoforged.neoforge.event.EventHooks;
 
@@ -1179,5 +1181,45 @@ public final class WitherWolf extends AbstractWolfismWolf {
         witherHeartTicks = 0;
         witherRageTicks = 0;
         witherQuarry = null;
+    }
+
+    // Manual Staff intents share existing state; automatic AI remains active.
+
+    @Override
+    public java.util.List<StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return java.util.List.of();
+        LivingEntity target = getTarget();
+        WitherBoss quarry = target instanceof WitherBoss boss && isValidWitherQuarry(boss) ? boss : null;
+        boolean valid = target != null && target.level() == level && isValidWitherThreat(target) && canAttack(target);
+        boolean spawning = quarry != null && (quarry.getInvulnerableTicks() > 0
+                || getBrain().getMemory(ModMemoryModuleTypes.WITHER_BOSS_PHASE.get()).orElse(WITHER_PHASE_NONE) == WITHER_PHASE_SPAWNING);
+        java.util.List<LivingEntity> artillery = getArtilleryThreats(level);
+        int hostiles = Math.max(getBrain().getMemory(ModMemoryModuleTypes.WITHER_HOSTILE_COUNT.get()).orElse(0), artillery.size());
+        boolean generalFight = quarry == null && !artillery.isEmpty();
+        boolean pressure = getBrain().getMemory(ModMemoryModuleTypes.WITHER_VULNERABLE_FAMILY.get()).orElse(null) != null
+                || getBrain().getMemory(ModMemoryModuleTypes.WITHER_INCOMING_SKULL_COUNT.get()).orElse(0) > 0;
+        boolean shield = pressure || spawning || hasIncomingWitherSkull(level)
+                || getNearbyWitherFamily(level, WITHER_SHIELD_RADIUS).stream().anyMatch(member -> member.hasEffect(MobEffects.WITHER));
+        boolean heart = quarry != null && !spawning && distanceTo(quarry) <= 30 || generalFight && hostiles >= 3;
+        boolean rage = quarry != null && !spawning && distanceTo(quarry) <= 34
+                && (quarry.getHealth() <= quarry.getMaxHealth() * .75F || getHealth() <= getMaxHealth() * .60F)
+                || generalFight && hostiles >= 5;
+        return java.util.List.of(
+            StaffAbility.attempted("withering_volley", "Withering Volley", "Fire the existing skull attack at the current enemy, preserving family-safe lanes and Wither phase rules.",
+                projectileCooldownTicks, valid && !spawning && (quarry == null || !quarry.isPowered())
+                        && distanceToSqr(target) <= RANGED_HUNT_MAX_RANGE * RANGED_HUNT_MAX_RANGE
+                        && getSensing().hasLineOfSight(target) && hasFamilySafeFiringLane(level, target),
+                "Needs a visible current enemy and a safe lane; spawning or armored Withers cannot be shot.",
+                () -> tryFireWitheringVolley(level, java.util.List.of(target), quarry != null)),
+            StaffAbility.attempted("wither_shield", "Wither Shield", "Use the existing shield against Wither pressure, incoming skulls or withered family.",
+                witherShieldCooldownTicks, witherShieldTicks <= 0 && shield, "Needs existing Wither or family pressure and no active shield.",
+                () -> tryStartWitherShield(level, pressure || spawning)),
+            StaffAbility.attempted("wither_heart", "Wither Heart", "Empower the existing artillery state in a suitable fight.",
+                witherHeartCooldownTicks, witherHeartTicks <= 0 && witherRageTicks <= 0 && heart,
+                "Needs a nearby active Wither hunt or at least three artillery threats.", () -> { startWitherHeart(level); return witherHeartTicks > 0; }),
+            StaffAbility.attempted("wither_rage", "Wither Rage", "Escalate the existing Wither hunt or a major artillery battle.",
+                witherRageCooldownTicks, witherRageTicks <= 0 && rage, "Needs an injured Wither hunt or five artillery threats.",
+                () -> { startWitherRage(level); return witherRageTicks > 0; }),
+            StaffAbility.passive("wither_hunter", "Wither Hunter", "Phase-aware hunting, rose placement and ordinary artillery decisions continue automatically."));
     }
 }

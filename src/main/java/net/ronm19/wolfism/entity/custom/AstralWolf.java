@@ -352,6 +352,11 @@ public final class AstralWolf extends AbstractWolfismWolf {
                         && level.canSeeSky(
                                 this.blockPosition().above()));
 
+        if (!this.canUseActiveWolfismAbility()) {
+            this.clearAdultAstralState();
+            return;
+        }
+
         LivingEntity sharedThreat =
                 this.getSharedCelestialThreat();
 
@@ -509,12 +514,15 @@ public final class AstralWolf extends AbstractWolfismWolf {
         int recipients = 0;
 
         for (Wolf wolf : family) {
+            if (wolf instanceof AbstractWolfismWolf companion
+                    && !companion.acceptsAutonomousWolfismCombatOrders()) continue;
             wolf.getLookControl().setLookAt(
                     threat,
                     45.0F,
                     35.0F);
 
             wolf.setTarget(threat);
+            if (wolf.getTarget() != threat) continue;
 
             if (++recipients >= maxRecipients) {
                 break;
@@ -1444,6 +1452,8 @@ public final class AstralWolf extends AbstractWolfismWolf {
                                         wolf.getMaxHealth()))));
 
         for (Wolf wolf : family) {
+            if (wolf instanceof AbstractWolfismWolf companion
+                    && !companion.acceptsAutonomousWolfismCombatOrders()) continue;
             LivingEntity current =
                     wolf.getTarget();
 
@@ -1489,7 +1499,7 @@ public final class AstralWolf extends AbstractWolfismWolf {
             }
 
             wolf.setTarget(choice);
-
+            if (wolf.getTarget() != choice) continue;
             assigned.merge(
                     choice.getId(),
                     1,
@@ -2012,5 +2022,34 @@ public final class AstralWolf extends AbstractWolfismWolf {
                 Math.min(
                         max,
                         value));
+    }
+
+    /** Menu actions share the original species ability state; automatic AI is unchanged. */
+    @Override
+    public java.util.List<net.ronm19.wolfism.staff.StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return super.wolfStaffAbilities();
+        LivingEntity target = this.getTarget();
+        boolean valid = target != null && target.isAlive() && this.isValidAstralCombatTarget(target);
+        boolean projectileReady = valid && !(target instanceof Creeper) && this.celestialBolt == null
+                && this.distanceToSqr(target) >= CELESTIAL_PROJECTILE_MIN_RANGE_SQR
+                && this.distanceToSqr(target) <= CELESTIAL_PROJECTILE_MAX_RANGE_SQR
+                && this.getSensing().hasLineOfSight(target);
+        boolean emergency = this.getAstralFamilyInDanger() != null || this.hasFamilyDefenseEmergency();
+        boolean convergenceReady = valid && !level.isBrightOutside() && this.convergenceTicks <= 0
+                && (emergency || this.getAstralHostileCount() >= CONVERGENCE_REQUIRED_HOSTILES || target.getMaxHealth() >= 50.0F)
+                && (emergency || this.combatTicks >= CONVERGENCE_COMBAT_WARMUP_TICKS);
+        return java.util.List.of(
+                net.ronm19.wolfism.staff.StaffAbility.attempted("celestial_projectile", "Celestial Projectile",
+                        "Launch the existing celestial bolt at the current target.", this.celestialProjectileCooldownTicks,
+                        projectileReady, "Needs a valid target in projectile range and line of sight, with no bolt already in flight.",
+                        () -> { this.tryStartCelestialProjectile(level, target); return this.celestialBolt != null; }),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("celestial_area", "Celestial Area",
+                        "Create the existing protective celestial field.", this.celestialAreaCooldownTicks,
+                        this.canActivateCelestialArea(), "The celestial field is already active or unavailable.",
+                        () -> this.activateCelestialArea(level)),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("celestial_convergence", "Celestial Convergence",
+                        "Activate the existing major nighttime family-support field.", this.convergenceCooldownTicks,
+                        convergenceReady, "Needs night, a valid threat and an emergency or established group/heavy combat; no active Convergence.",
+                        () -> { this.tryStartCelestialConvergence(level, target); return this.convergenceTicks > 0; }));
     }
 }

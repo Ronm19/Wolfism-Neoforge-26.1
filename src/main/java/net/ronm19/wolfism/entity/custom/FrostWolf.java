@@ -389,4 +389,16 @@ public final class FrostWolf extends AbstractWolfismWolf {
         return level.getBlockState(pos.below()).is(BlockTags.WOLVES_SPAWNABLE_ON)
                 && isBrightEnoughToSpawn(level, pos);
     }
+
+    /** Menu actions share the original species ability state; automatic AI is unchanged. */
+    @Override
+    public java.util.List<net.ronm19.wolfism.staff.StaffAbility> wolfStaffAbilities() {
+        return java.util.List.of(net.ronm19.wolfism.staff.StaffAbility.attempted(
+                "ice_spike", "Ice Spike", "Use the existing freezing strike against the current enemy.",
+                this.getBrain().getMemory(ModMemoryModuleTypes.FROST_ICE_SPIKE_COOLDOWN.get()).orElse(0),
+                this.canStartIceSpikeAgainst(this.getTarget())
+                        && !this.isWolfStaffGoalRunning(net.ronm19.wolfism.entity.ai.goal.FrostIceSpikeGoal.class)
+                        && this.canAdmitWolfStaffGoal(net.ronm19.wolfism.entity.ai.goal.FrostIceSpikeGoal.class), "Needs a valid target in range and line of sight, without a pack reservation. Also unavailable while already aiming/charging or while a higher-priority movement owns its controls.",
+                () -> this.startWolfStaffGoal(net.ronm19.wolfism.entity.ai.goal.FrostIceSpikeGoal.class)));
+    }
 }

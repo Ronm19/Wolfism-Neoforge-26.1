@@ -1,5 +1,7 @@
 package net.ronm19.wolfism.entity.custom;
 
+import net.ronm19.wolfism.staff.StaffAbility;
+
 import net.ronm19.wolfism.vfx.WolfVfx;
 
 import com.google.common.collect.ImmutableList;
@@ -405,6 +407,8 @@ public final class WarWolf extends AbstractWolfismWolf {
                 continue;
             }
 
+            if (ally instanceof AbstractWolfismWolf companion
+                    && !companion.acceptsAutonomousWolfismCombatOrders()) continue;
             LivingEntity current = ally.getTarget();
             if (!shouldWarRedirectFamilyWolf(
                     ally,
@@ -423,6 +427,7 @@ public final class WarWolf extends AbstractWolfismWolf {
             if (assignment == null) continue;
 
             ally.setTarget(assignment);
+            if (ally.getTarget() != assignment) continue;
             assignmentLoad.merge(assignment.getId(), 1, Integer::sum);
 
             double distance = Math.sqrt(ally.distanceToSqr(assignment));
@@ -573,6 +578,8 @@ public final class WarWolf extends AbstractWolfismWolf {
                 continue;
             }
 
+            if (ally instanceof AbstractWolfismWolf companion
+                    && !companion.acceptsAutonomousWolfismCombatOrders()) continue;
             if (ally.distanceToSqr(this) > 10.0D * 10.0D) {
                 ally.getNavigation().moveTo(this, 1.16D);
             }
@@ -1395,4 +1402,36 @@ public final class WarWolf extends AbstractWolfismWolf {
             clearCallToWar();
         }
     }
+    // Staff descriptions are read-only; deferred actions reuse the existing ability lifecycle.
+
+    @Override
+    public java.util.List<StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return java.util.List.of();
+        boolean ready = this.canUseActiveWolfismAbility() && this.isTame();
+        LivingEntity target = this.getTarget();
+        LivingEntity intercept = this.findInterceptThreat(level);
+        boolean interceptContext = target != null && target == intercept && target.level() == level
+                && this.isValidWarThreat(target) && this.distanceToSqr(target) <= TACTICAL_INTERCEPT_RADIUS * TACTICAL_INTERCEPT_RADIUS;
+        boolean rallyContext = this.findOperationalFamilyWolves(level, RALLY_PACK_RADIUS).size() >= 2
+                && this.getNearbyWarThreats(level, RALLY_PACK_RADIUS).size() >= 3;
+        boolean ultimateContext = this.findOperationalFamilyWolves(level, CALL_TO_WAR_RADIUS).size() >= 3
+                && this.getNearbyWarThreats(level, CALL_TO_WAR_RADIUS).size() >= 5;
+        return java.util.List.of(
+                StaffAbility.attempted("rally_pack", "Rally Pack", "Begin the original nearby family combat support state.",
+                        this.rallyPackCooldownTicks, ready && this.rallyPackTicks <= 0 && this.callToWarTicks <= 0 && rallyContext,
+                        "Requires two operational family wolves and three threats in rally range, with no current Rally or Call to War.",
+                        () -> this.startRallyPack(level)),
+                StaffAbility.attempted("tactical_intercept", "Tactical Intercept", "Begin the original defensive interception of the current combat target.",
+                        this.tacticalInterceptCooldownTicks, ready && this.tacticalInterceptTicks <= 0 && interceptContext,
+                        "Requires the current target to be the wolf's selected family-defense intercept threat within 18 blocks; no active interception.",
+                        () -> this.startTacticalIntercept(level, target)),
+                StaffAbility.attempted("call_to_war", "Call to War", "Begin the original tactical ultimate, replacing a lesser Rally as usual.",
+                        this.callToWarCooldownTicks, ready && this.callToWarTicks <= 0 && ultimateContext,
+                        "Requires three operational family wolves and five threats in the ultimate's 20-block range; no current Call to War.",
+                        () -> this.startCallToWar(level)),
+                StaffAbility.passive("war_bite", "War Bite", "The original bite bonus still requires a real attack and retains its own cooldown."),
+                StaffAbility.passive("battle_command", "Battle Command", "Target distribution and family coordination continue through the existing tactical AI."),
+                StaffAbility.passive("duelist", "Duelist", "Counters and dueling movement remain reactions to actual combat."));
+    }
+
 }

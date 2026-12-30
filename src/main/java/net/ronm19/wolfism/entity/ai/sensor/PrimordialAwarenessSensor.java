@@ -33,10 +33,14 @@ public final class PrimordialAwarenessSensor extends Sensor<PrimordialWolf> {
                 .filter(wolf::isPotentialPrimordialThreat)
                 .orElse(null);
 
+        // Awareness and danger counts remain broad; actionable targets win
+        // over distant observations when choosing an actual combat priority.
         LivingEntity priority = threats.stream()
+                .filter(wolf::canAcquireWolfismTarget)
                 .max(Comparator.comparingDouble(wolf::scorePrimordialThreat))
                 .orElse(null);
-        if (shared != null && (priority == null || wolf.scorePrimordialThreat(shared) > wolf.scorePrimordialThreat(priority))) {
+        if (shared != null && wolf.canAcquireWolfismTarget(shared)
+                && (priority == null || wolf.scorePrimordialThreat(shared) > wolf.scorePrimordialThreat(priority))) {
             priority = shared;
         }
 

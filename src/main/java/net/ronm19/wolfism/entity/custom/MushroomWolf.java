@@ -1,5 +1,7 @@
 package net.ronm19.wolfism.entity.custom;
 
+import net.ronm19.wolfism.staff.StaffAbility;
+
 import net.ronm19.wolfism.vfx.WolfVfx;
 
 import com.google.common.collect.ImmutableList;
@@ -608,4 +610,25 @@ public final class MushroomWolf extends AbstractWolfismWolf {
                 || ground.is(Blocks.MUDDY_MANGROVE_ROOTS);
         return fungalGround && isBrightEnoughToSpawn(level, pos);
     }
+    // Staff descriptions are read-only; deferred actions reuse the existing ability lifecycle.
+
+    @Override
+    public java.util.List<StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return java.util.List.of();
+        boolean ready = this.canUseActiveWolfismAbility() && this.canUseActiveMushroomAbility() && this.abilityLockoutTicks <= 0;
+        LivingEntity primary = this.getPrimaryMushroomTarget();
+        int threats = this.findMushroomThreats(this.position(), SPORE_BURST_RADIUS, primary).size();
+        LivingEntity injured = this.getBrain().getMemory(ModMemoryModuleTypes.MUSHROOM_INJURED_FAMILY.get()).orElse(null);
+        boolean emergency = injured != null && injured.getHealth() / injured.getMaxHealth() <= 0.45F && threats > 0;
+        return java.util.List.of(
+                StaffAbility.attempted("spore_burst", "Spore Burst", "Use the original hostile spore burst and beneficial family spores with the shared pack cooldown.",
+                        this.getBrain().getMemory(ModMemoryModuleTypes.MUSHROOM_SPORE_BURST_COOLDOWN.get()).orElse(0),
+                        ready && (threats >= 2 || emergency),
+                        "Requires two nearby threats, or family at 45% health or less with a threat, and no pack lockout.",
+                        () -> this.trySporeBurst(level)),
+                StaffAbility.passive("mushroom_finder", "Mushroom Finder", "Fungal-resource sensing and guidance remain automatic."),
+                StaffAbility.passive("fungus_resistance", "Fungus Resistance", "The original family poison/nausea cleanse remains an automatic passive."),
+                StaffAbility.passive("inflict_nausea", "Inflict Nausea", "The existing chance to nauseate remains tied to real melee hits and its original exclusions."));
+    }
+
 }

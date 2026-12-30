@@ -463,4 +463,16 @@ public final class FireWolf extends AbstractWolfismWolf {
                 || ground.is(Blocks.RED_SAND);
         return validGround && isBrightEnoughToSpawn(level, pos);
     }
+
+    /** Menu actions share the original species ability state; automatic AI is unchanged. */
+    @Override
+    public java.util.List<net.ronm19.wolfism.staff.StaffAbility> wolfStaffAbilities() {
+        return java.util.List.of(net.ronm19.wolfism.staff.StaffAbility.attempted(
+                "flame_rush", "Flame Rush", "Use the existing fire charge against the current enemy.",
+                this.getBrain().getMemory(ModMemoryModuleTypes.FIRE_RUSH_COOLDOWN.get()).orElse(0),
+                this.canStartFlameRushAgainst(this.getTarget())
+                        && !this.isWolfStaffGoalRunning(net.ronm19.wolfism.entity.ai.goal.FireFlameRushGoal.class)
+                        && this.canAdmitWolfStaffGoal(net.ronm19.wolfism.entity.ai.goal.FireFlameRushGoal.class), "Needs a valid target in range and line of sight, ground contact and no conflicting pack reservation. Also unavailable while already aiming/charging or while a higher-priority movement owns its controls.",
+                () -> this.startWolfStaffGoal(net.ronm19.wolfism.entity.ai.goal.FireFlameRushGoal.class)));
+    }
 }

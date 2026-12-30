@@ -1,5 +1,7 @@
 package net.ronm19.wolfism.entity.custom;
 
+import net.ronm19.wolfism.staff.StaffAbility;
+
 import net.ronm19.wolfism.vfx.WolfVfx;
 
 import java.util.ArrayList;
@@ -324,6 +326,13 @@ public final class WolfKing extends AbstractWolfismWolf {
             this.refreshKingsPresence(level);
         }
 
+        if (!this.canUseActiveWolfismAbility()) {
+            this.clearIronWill();
+            this.clearLeadershipMark();
+            this.cancelLeadershipDash();
+            return;
+        }
+
         if (this.ironWillTicks > 0) {
             this.tickIronWill(level);
         }
@@ -491,6 +500,9 @@ public final class WolfKing extends AbstractWolfismWolf {
                     || ally.isInSittingPose()) {
                 continue;
             }
+
+            if (ally instanceof AbstractWolfismWolf companion
+                    && !companion.acceptsAutonomousWolfismCombatOrders()) continue;
 
             /*
              * Wild Alpha Hunt has a strict hierarchy: formation before prey.
@@ -988,6 +1000,8 @@ public final class WolfKing extends AbstractWolfismWolf {
                 continue;
             }
 
+            if (ally instanceof AbstractWolfismWolf companion
+                    && !companion.acceptsAutonomousWolfismCombatOrders()) continue;
             if (this.distanceToSqr(ally)
                     > TAMED_ALPHA_RALLY_DISTANCE * TAMED_ALPHA_RALLY_DISTANCE) {
                 ally.getNavigation().moveTo(this, TAMED_ALPHA_RALLY_SPEED);
@@ -1091,6 +1105,8 @@ public final class WolfKing extends AbstractWolfismWolf {
                     && !ally.isOrderedToSit()
                     && !ally.isInSittingPose()
                     && ally.getTarget() == null
+                    && (!(ally instanceof AbstractWolfismWolf companion)
+                        || companion.acceptsAutonomousWolfismCombatOrders())
                     && this.distanceToSqr(ally) > 8.0D * 8.0D) {
                 ally.getNavigation().moveTo(this, 1.15D);
             }
@@ -1683,4 +1699,45 @@ public final class WolfKing extends AbstractWolfismWolf {
         return true;
     }
 
+
+    // Manual royal casts retain the AI's shared major-ability lockout and battle context.
+    @Override
+    public java.util.List<StaffAbility> wolfStaffAbilities() {
+        if (!(level() instanceof ServerLevel level)) return java.util.List.of();
+        LivingEntity target = getTarget();
+        boolean valid = target != null && target.level() == level && isPotentialRoyalThreat(target);
+        boolean ready = leadershipDashTicks <= 0;
+        int allies = getNearbyAllyCount(), hostiles = getNearbyHostileCount();
+        boolean urgent = getOwnerThreat() != null || getThreatenedAlly() != null || hostiles >= 2;
+        boolean serious = isPackOutnumbered() || hostiles >= 3 || getOwnerThreat() != null && hostiles >= 2;
+        boolean howlThreats = serious && !level.getEntitiesOfClass(LivingEntity.class,
+                getBoundingBox().inflate(COMMANDING_HOWL_RADIUS), this::isPotentialRoyalThreat).isEmpty();
+        boolean iron = isPackScattered() || isPackOutnumbered() || target instanceof Ravager || hostiles >= 4;
+        boolean dash = valid && !(target instanceof Creeper)
+                && distanceToSqr(target) >= LEADERSHIP_DASH_MIN_RANGE * LEADERSHIP_DASH_MIN_RANGE
+                && distanceToSqr(target) <= LEADERSHIP_DASH_MAX_RANGE * LEADERSHIP_DASH_MAX_RANGE
+                && new Vec3(target.getX() - getX(), 0, target.getZ() - getZ()).lengthSqr() >= 1.0E-5D;
+        return java.util.List.of(
+            StaffAbility.attempted("royal_command", "Royal Command", "Rally the operational pack with the existing Strength and Resistance effects.",
+                Math.max(majorAbilityLockoutTicks, getBrain().getMemory(ModMemoryModuleTypes.WOLF_KING_ROYAL_COMMAND_COOLDOWN.get()).orElse(0)),
+                ready && valid && allies >= 2 && urgent,
+                "Needs a current enemy, two observed allies and combat or family pressure; a leadership dash must finish first.",
+                () -> tryRoyalCommand(level, target)),
+            StaffAbility.attempted("commanding_howl", "Commanding Howl", "Intimidate existing threats and rally the owner's operational pack during a serious battle.",
+                Math.max(majorAbilityLockoutTicks, getBrain().getMemory(ModMemoryModuleTypes.WOLF_KING_COMMANDING_HOWL_COOLDOWN.get()).orElse(0)),
+                ready && valid && howlThreats,
+                "Needs a current enemy and a serious nearby battle; a leadership dash must finish first.",
+                () -> tryCommandingHowl(level, target)),
+            StaffAbility.attempted("iron_will", "Iron Will", "Stabilize the existing pack against scattered formation, superior numbers or a heavy threat.",
+                Math.max(majorAbilityLockoutTicks, getBrain().getMemory(ModMemoryModuleTypes.WOLF_KING_IRON_WILL_COOLDOWN.get()).orElse(0)),
+                ready && valid && allies >= 2 && iron,
+                "Needs a current enemy, two observed allies and the existing formation or battle-pressure trigger.",
+                () -> tryIronWill(level, target)),
+            StaffAbility.attempted("leadership_dash", "Leadership Dash", "Dash toward the current enemy and apply the existing royal target mark.",
+                Math.max(majorAbilityLockoutTicks, getBrain().getMemory(ModMemoryModuleTypes.WOLF_KING_LEADERSHIP_DASH_COOLDOWN.get()).orElse(0)),
+                ready && dash, "Needs a non-Creeper current enemy within leadership-dash range and no active dash.",
+                () -> tryLeadershipDash(level, target)),
+            StaffAbility.passive("kings_presence", "King's Presence", "The existing passive royal aura and ongoing pack coordination continue automatically."),
+            StaffAbility.passive("alpha_hunt", "Alpha Hunt", "Wild recruitment belongs to the untamed King's natural hunt. Tamed royal casts use the existing owner's pack rules."));
+    }
 }

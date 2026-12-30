@@ -339,4 +339,31 @@ public final class SpiritWolf extends AbstractWolfismWolf {
     public static boolean checkSpiritWolfSpawnRules(EntityType<SpiritWolf> type, LevelAccessor level, EntitySpawnReason reason, BlockPos pos, RandomSource random) {
         return level.getBlockState(pos.below()).is(BlockTags.WOLVES_SPAWNABLE_ON) && level.getRawBrightness(pos, 0) >= 7;
     }
+
+    /** Menu requests reuse original ability state; automatic AI is unchanged. */
+    @Override
+    public java.util.List<net.ronm19.wolfism.staff.StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return super.wolfStaffAbilities();
+        LivingEntity critical = this.getBrain().getMemory(ModMemoryModuleTypes.SPIRIT_CRITICAL_FAMILY.get()).orElse(null);
+        LivingEntity injured = this.getBrain().getMemory(ModMemoryModuleTypes.SPIRIT_INJURED_FAMILY.get()).orElse(null);
+        boolean criticalReady = critical != null && critical.isAlive() && this.isSpiritFamilyMember(critical)
+                && this.distanceToSqr(critical) <= SUPPORT_RADIUS * SUPPORT_RADIUS;
+        boolean guardianReady = critical != null && critical.isAlive() && critical.level() == level
+                && this.isSpiritFamilyMember(critical) && this.distanceToSqr(critical) <= GUARDIAN_RADIUS * GUARDIAN_RADIUS;
+        boolean mendReady = injured != null && injured.isAlive() && this.isSpiritFamilyMember(injured)
+                && this.distanceToSqr(injured) <= SUPPORT_RADIUS * SUPPORT_RADIUS
+                && injured.getHealth() <= injured.getMaxHealth() * .68F;
+        return java.util.List.of(
+                net.ronm19.wolfism.staff.StaffAbility.action("spirit_mend", "Spirit Mend", "Heal nearby injured family with the existing support pulse.",
+                        Math.max(this.supportLockoutTicks, this.getBrain().getMemory(ModMemoryModuleTypes.SPIRIT_MEND_COOLDOWN.get()).orElse(0)),
+                        mendReady, "Needs a sensed family member at 68% health or lower within support range.", () -> this.performSpiritMend(level)),
+                net.ronm19.wolfism.staff.StaffAbility.action("soul_guard", "Soul Guard", "Apply the existing defensive support to critical family.",
+                        Math.max(this.supportLockoutTicks, this.getBrain().getMemory(ModMemoryModuleTypes.SPIRIT_SOUL_GUARD_COOLDOWN.get()).orElse(0)),
+                        criticalReady, "Needs a sensed critically injured family member within support range.", () -> this.performSoulGuard(level, critical)),
+                net.ronm19.wolfism.staff.StaffAbility.action("guardian_of_souls", "Guardian of Souls", "Use the existing major family-support ability.",
+                        Math.max(this.supportLockoutTicks, this.getBrain().getMemory(ModMemoryModuleTypes.SPIRIT_GUARDIAN_COOLDOWN.get()).orElse(0)),
+                        guardianReady && this.countImmediateThreats(GUARDIAN_RADIUS) >= 3,
+                        "Needs critically injured family and at least three immediate threats.", () -> this.performGuardianOfSouls(level)),
+                net.ronm19.wolfism.staff.StaffAbility.passive("spirit_link", "Spirit Link", "The targeted healing bond and Spirit Sense remain automatic."));
+    }
 }

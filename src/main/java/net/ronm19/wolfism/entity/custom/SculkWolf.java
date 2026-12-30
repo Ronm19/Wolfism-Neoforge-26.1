@@ -775,4 +775,13 @@ public final class SculkWolf extends AbstractWolfismWolf implements VibrationSys
             this.sculkShieldTicks = 0;
         }
     }
+
+    /** Menu actions share the original species ability state; automatic AI is unchanged. */
+    @Override
+    public java.util.List<net.ronm19.wolfism.staff.StaffAbility> wolfStaffAbilities() {
+        return java.util.List.of(net.ronm19.wolfism.staff.StaffAbility.attempted(
+                "sculk_shield", "Sculk Shield", "Raise the existing protective sculk shield.",
+                this.getSculkShieldCooldownTicks(), !this.isSculkShieldActive(),
+                "The sculk shield is already active.", this::tryActivateSculkShield));
+    }
 }

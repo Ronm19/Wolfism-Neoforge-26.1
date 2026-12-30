@@ -579,5 +579,23 @@ public final class DireWolf extends AbstractWolfismWolf {
         return level.getBlockState(pos.below()).is(BlockTags.WOLVES_SPAWNABLE_ON)
                 && isBrightEnoughToSpawn(level, pos);
     }
+
+    /** Menu requests reuse original ability state; automatic AI is unchanged. */
+    @Override
+    public java.util.List<net.ronm19.wolfism.staff.StaffAbility> wolfStaffAbilities() {
+        LivingEntity target = this.getTarget();
+        boolean chargeReady = this.canStartCharge() && !this.hasDemolitionTarget() && target != null
+                && target.isAlive() && !(target instanceof net.minecraft.world.entity.monster.Creeper)
+                && this.isValidDireCombatTarget(target) && this.distanceToSqr(target) >= 25.0D
+                && this.distanceToSqr(target) <= 324.0D && this.getSensing().hasLineOfSight(target);
+        return java.util.List.of(
+                net.ronm19.wolfism.staff.StaffAbility.attempted("dire_charge", "Dire Charge", "Use the existing straight-line physical charge.",
+                        this.chargeCooldown, chargeReady
+                        && !this.isWolfStaffGoalRunning(net.ronm19.wolfism.entity.ai.goal.DireChargeAttackGoal.class)
+                        && this.canAdmitWolfStaffGoal(net.ronm19.wolfism.entity.ai.goal.DireChargeAttackGoal.class), "Needs ground contact, a valid target 5-18 blocks away and line of sight, with no demolition order. Also unavailable while already aiming/charging or while a higher-priority movement owns its controls.",
+                        () -> this.startWolfStaffGoal(net.ronm19.wolfism.entity.ai.goal.DireChargeAttackGoal.class)),
+                new net.ronm19.wolfism.staff.StaffAbility("demolition", "Demolition", "Sneak and right-click a breakable block in the world to use the existing owner demolition command. Terrain rules still apply.",
+                        0, false, "Use the existing block interaction described above.", false, () -> false));
+    }
 }
 

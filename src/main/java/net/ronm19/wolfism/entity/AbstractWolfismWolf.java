@@ -31,6 +31,9 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.Relative;
 import net.minecraft.world.entity.ai.goal.BreedGoal;
+import net.minecraft.world.entity.ai.goal.SitWhenOrderedToGoal;
+import net.minecraft.resources.Identifier;
+import net.ronm19.wolfism.entity.ai.goal.WolfismOrderedSitGoal;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.animal.wolf.Wolf;
 import net.minecraft.world.entity.animal.wolf.WolfSoundVariants;
@@ -129,6 +132,21 @@ public abstract class AbstractWolfismWolf extends Wolf {
         return super.checkSpawnRules(level, reason);
     }
 
+    /**
+     * Keep vanilla WolfRenderState.texture consistent with the species renderer.
+     * All registered wolves use these base adult/baby paths. Holiday renderers
+     * still select their active variants during state extraction.
+     */
+    @Override
+    public Identifier getTexture() {
+        Identifier type = BuiltInRegistries.ENTITY_TYPE.getKey(this.getType());
+        if (!type.getNamespace().equals(net.ronm19.wolfism.Wolfism.MOD_ID)) {
+            return super.getTexture();
+        }
+        return Identifier.fromNamespaceAndPath(type.getNamespace(),
+                "textures/entity/wolf/" + type.getPath() + (this.isBaby() ? "_baby.png" : ".png"));
+    }
+
     @Override
     protected void feed(Player player, InteractionHand hand, ItemStack food, float healingFactor, float defaultHeal) {
         // NeoForge 26.1's inherited feed currently consumes twice. Preserve the
@@ -147,6 +165,7 @@ public abstract class AbstractWolfismWolf extends Wolf {
         InteractionResult result = super.mobInteract(player, hand);
         if (!this.level().isClientSide() && ownedBefore && this.isOwnedBy(player)
                 && wasOrderedToSit != this.isOrderedToSit()) {
+            net.ronm19.wolfism.staff.StaffGoalControl.cancel(this, this.goalSelector);
             // A direct owner order takes this companion out of its previous
             // Staff order. Feeding, dyeing and armor interactions do not change
             // the sit flag, so they preserve the existing group command.
@@ -158,9 +177,11 @@ public abstract class AbstractWolfismWolf extends Wolf {
             this.wolfStaffCommandScanCooldown = 0;
             this.staffStuckTicks = 0;
             this.staffLastMovementSample = null;
-            super.setTarget(null);
+            this.stopBeingAngry();
             this.getNavigation().stop();
-            if (this.hasFamilyDefenseEmergency()) this.clearFamilyDefense();
+            this.setSprinting(false);
+            if (!this.isOrderedToSit()) this.setInSittingPose(false);
+            this.clearFamilyDefense();
         }
         return result;
     }
@@ -302,6 +323,8 @@ public abstract class AbstractWolfismWolf extends Wolf {
     protected void registerGoals() {
         super.registerGoals();
 
+        this.goalSelector.removeAllGoals(goal -> goal instanceof SitWhenOrderedToGoal);
+        this.goalSelector.addGoal(2, new WolfismOrderedSitGoal(this));
         this.goalSelector.addGoal(0, new WolfismCreeperRetreatGoal(this));
         this.goalSelector.addGoal(1, new WolfismFamilyPupEmergencyGoal(this));
         this.goalSelector.addGoal(1, new WolfismCreeperPackAttackGoal(this));
@@ -310,6 +333,21 @@ public abstract class AbstractWolfismWolf extends Wolf {
 
         this.targetSelector.addGoal(0, new WolfismFamilyDefenseGoal(this));
         this.targetSelector.addGoal(4, new WolfismCreeperTargetGoal(this));
+    }
+
+    @Override
+    public boolean hurtServer(ServerLevel level, DamageSource source, float damage) {
+        // Vanilla Wolf.hurtServer clears ordered sitting even before damage is
+        // accepted. A player order is not an automatic retaliation toggle.
+        boolean ordered = this.isTame() && this.isOrderedToSit();
+        boolean hurt = super.hurtServer(level, source, damage);
+        if (ordered && this.isAlive()) {
+            this.setOrderedToSit(true);
+            this.getNavigation().stop();
+            this.setSprinting(false);
+            this.stopBeingAngry();
+        }
+        return hurt;
     }
 
     @Override
@@ -623,7 +661,11 @@ public abstract class AbstractWolfismWolf extends Wolf {
         LivingEntity target = this.getTarget();
         if (target == null) return;
 
-        if (!this.canUseActiveWolfismAbility() || !this.canAttack(target)) {
+        if (!this.canUseActiveWolfismAbility() || !this.canAttack(target)
+                || this.wolfStaffCommanded && this.wolfStaffCommandMode == WolfStaffCommandMode.GUARD
+                        && !this.isWolfStaffGuardThreat(target)
+                || this.wolfStaffCommanded && this.wolfStaffCommandMode == WolfStaffCommandMode.ATTACK
+                        && !this.isWolfStaffAttackTarget(target)) {
             super.setTarget(null);
             this.getNavigation().stop();
             this.setSprinting(false);
@@ -660,6 +702,41 @@ public abstract class AbstractWolfismWolf extends Wolf {
         return !this.isBaby();
     }
 
+    /** Server-only manual menu descriptions; automatic Brain/Goal behavior is unchanged. */
+    public java.util.List<net.ronm19.wolfism.staff.StaffAbility> wolfStaffAbilities() {
+        return java.util.List.of(net.ronm19.wolfism.staff.StaffAbility.passive(
+                "automatic_behavior", "Automatic behavior",
+                "This wolf's traits and reactions continue automatically through its existing AI."));
+    }
+
+    /** Starts the registered goal through its real scheduler admission and flag ownership. */
+    public final boolean startWolfStaffGoal(Class<? extends net.minecraft.world.entity.ai.goal.Goal> goalType) {
+        return net.ronm19.wolfism.staff.StaffGoalControl.start(this, this.goalSelector, goalType);
+    }
+
+    /** Read-only scheduler admission; unlike Goal.canUse(), this cannot reserve a target. */
+    public final boolean canAdmitWolfStaffGoal(Class<? extends net.minecraft.world.entity.ai.goal.Goal> goalType) {
+        return net.ronm19.wolfism.staff.StaffGoalControl.canAdmit(this, this.goalSelector, goalType);
+    }
+
+    /** Presentation only; an in-progress aim or charge must never be restarted by a menu click. */
+    public final boolean isWolfStaffGoalRunning(Class<? extends net.minecraft.world.entity.ai.goal.Goal> goalType) {
+        return this.goalSelector.getAvailableGoals().stream().anyMatch(goal -> goal.isRunning() && goalType.isInstance(goal.getGoal()));
+    }
+
+    /** A manual request observes the same eligibility gate as automatic active abilities. */
+    public final String wolfStaffManualAbilityBlockReason() {
+        if (!this.isAlive() || this.isRemoved()) return "This wolf is no longer available.";
+        if (!this.isTame()) return "Only tamed companions can use Staff commands.";
+        if (this.isNoAi()) return "This wolf's AI is disabled.";
+        if (this.isBaby()) return "Pups cannot use adult abilities.";
+        if (this.wolfStaffRecallTicks > 0) return "Wait for Recall to finish.";
+        if (this.isOrderedToSit() || this.isInSittingPose()) return "Stand this wolf up before using an ability.";
+        if (this.wolfStaffCommanded && this.wolfStaffCommandMode == WolfStaffCommandMode.FOLLOW)
+            return "Follow mode keeps abilities disengaged. Choose Guard or Attack first.";
+        return this.canUseActiveWolfismAbility() ? "" : "This wolf cannot use an active ability right now.";
+    }
+
     protected boolean canUseActiveWolfismAbility() {
         if (!this.isAlive()
                 || this.isRemoved()
@@ -667,7 +744,8 @@ public abstract class AbstractWolfismWolf extends Wolf {
                 || !this.canUseAdultWolfismAbility()
                 || this.isOrderedToSit()
                 || this.isInSittingPose()
-                || this.wolfStaffRecallTicks > 0) {
+                || this.wolfStaffRecallTicks > 0
+                || this.wolfStaffCommanded && this.wolfStaffCommandMode == WolfStaffCommandMode.SIT) {
             return false;
         }
 
@@ -677,58 +755,39 @@ public abstract class AbstractWolfismWolf extends Wolf {
                 || this.wolfStaffCommandMode != WolfStaffCommandMode.FOLLOW;
     }
 
-    @Override
-    public void setTarget( LivingEntity target ) {
-        // Sensors and custom goals call setTarget directly; vanilla's target
-        // filtering is not guaranteed to have run for those callers.
-        if (target != null && !this.canAttack(target)) {
-            super.setTarget(null);
-            return;
-        }
+    /** Pack leaders must not move a wolf independently of its player's orders. */
+    public final boolean acceptsAutonomousWolfismCombatOrders() {
+        return this.canUseActiveWolfismAbility()
+                && (this.wolfStaffFocusedTarget == null || this.wolfStaffFocusedTargetTicks <= 0);
+    }
 
-        if (target != null && this.wolfStaffCommanded) {
-            if (this.wolfStaffRecallTicks > 0
-                    || this.wolfStaffCommandMode == WolfStaffCommandMode.FOLLOW
-                    || this.wolfStaffCommandMode == WolfStaffCommandMode.SIT) {
-                super.setTarget(null);
-                return;
-            }
+    /** Read-only target admission for sensors and pack leaders. */
+    public final boolean canAcquireWolfismTarget(LivingEntity target) {
+        if (target == null || !this.canAttack(target) || !this.canUseActiveWolfismAbility()) return false;
 
+        if (this.wolfStaffCommanded) {
             if (this.wolfStaffFocusedTarget != null
                     && this.wolfStaffFocusedTarget.isAlive()
-                    && target != this.wolfStaffFocusedTarget) {
-                return;
-            }
+                    && this.wolfStaffFocusedTargetTicks > 0
+                    && target != this.wolfStaffFocusedTarget) return false;
 
             if (this.wolfStaffCommandMode == WolfStaffCommandMode.GUARD
-                    && !this.isWolfStaffGuardThreat(target)) {
-                super.setTarget(null);
-                return;
-            }
+                    && !this.isWolfStaffGuardThreat(target)) return false;
+            if (this.wolfStaffCommandMode == WolfStaffCommandMode.ATTACK
+                    && !this.isWolfStaffAttackTarget(target)) return false;
         }
 
-        if (target != null && !this.canParticipateInWolfismCombat()) {
-            super.setTarget(null);
-            return;
-        }
+        return this.isWithinWolfismPhysicalAggroAcquireRange(target)
+                || target == this.familyDefenseTarget && this.hasFamilyDefenseEmergency()
+                || this.isAllowedDistantRangedTarget(target)
+                || this.isWolfStaffAttackTarget(target)
+                || this.isWolfStaffGuardThreat(target);
+    }
 
-        if (target != null
-                && !this.isWithinWolfismPhysicalAggroAcquireRange(target)
-                && !(target == this.familyDefenseTarget && this.hasFamilyDefenseEmergency())
-                && !this.isAllowedDistantRangedTarget(target)
-                && !this.isWolfStaffAttackTarget(target)
-                && !this.isWolfStaffGuardThreat(target)) {
-            /*
-             * Sensors/Brain code may still know about this entity. We are only
-             * refusing to promote a distant observation into the mob's normal
-             * physical combat target slot.
-             */
-            super.setTarget(null);
-            this.getNavigation().stop();
-            return;
-        }
-
-        super.setTarget(target);
+    /** A rejected sensor/pack order must not erase an already valid target. */
+    @Override
+    public void setTarget(LivingEntity target) {
+        if (target == null || this.canAcquireWolfismTarget(target)) super.setTarget(target);
     }
 
     @Override
@@ -776,7 +835,10 @@ public abstract class AbstractWolfismWolf extends Wolf {
                 && target.level() == this.level()
                 && this.canUseActiveWolfismAbility()
                 && !this.isWolfismFamily(target)
-                && (!(target instanceof LivingEntity living) || this.canAttack(living));
+                && (!(target instanceof LivingEntity living) || this.canAttack(living)
+                        && (!this.wolfStaffCommanded
+                            || this.wolfStaffCommandMode == WolfStaffCommandMode.GUARD && this.isWolfStaffGuardThreat(living)
+                            || this.wolfStaffCommandMode == WolfStaffCommandMode.ATTACK && this.isWolfStaffAttackTarget(living)));
     }
 
     /** Shared safety rule for melee, area damage, and in-flight projectiles. */
@@ -831,6 +893,7 @@ public abstract class AbstractWolfismWolf extends Wolf {
             return;
         }
 
+        net.ronm19.wolfism.staff.StaffGoalControl.cancel(this, this.goalSelector);
         this.wolfStaffCommanded = true;
         this.wolfStaffCommandMode = mode;
         this.wolfStaffRecallTicks = 0;
@@ -840,29 +903,12 @@ public abstract class AbstractWolfismWolf extends Wolf {
         this.staffStuckTicks = 0;
         this.staffLastMovementSample = null;
 
-        switch (mode) {
-            case SIT -> {
-                this.setOrderedToSit(true);
-                super.setTarget(null);
-                this.getNavigation().stop();
-                if (this.hasFamilyDefenseEmergency()) {
-                    this.clearFamilyDefense();
-                }
-            }
-            case FOLLOW -> {
-                this.setOrderedToSit(false);
-                super.setTarget(null);
-                this.getNavigation().stop();
-                if (this.hasFamilyDefenseEmergency()) {
-                    this.clearFamilyDefense();
-                }
-            }
-            case GUARD, ATTACK -> {
-                this.setOrderedToSit(false);
-                super.setTarget(null);
-                this.getNavigation().stop();
-            }
-        }
+        this.clearFamilyDefense();
+        this.stopBeingAngry();
+        this.getNavigation().stop();
+        this.setSprinting(false);
+        this.setOrderedToSit(mode == WolfStaffCommandMode.SIT);
+        if (mode != WolfStaffCommandMode.SIT) this.setInSittingPose(false);
     }
 
     /**
@@ -870,18 +916,22 @@ public abstract class AbstractWolfismWolf extends Wolf {
      * the ordinary local-aggro envelope so flying/ranged responders can accept
      * a 20-30 block command without the shared base immediately deleting it.
      */
-    public final void focusWolfStaffTarget(LivingEntity target, int durationTicks) {
-        if (!this.isTame()
+    public final boolean focusWolfStaffTarget(LivingEntity target, int durationTicks) {
+        if (!this.isTame() || this.isNoAi() || !this.isAlive()
+                || this instanceof net.ronm19.wolfism.entity.holiday.AbstractWolfismHolidayWolf holiday
+                    && holiday.isHolidayRecovering()
                 || !this.canParticipateInWolfismCombat()
-                || !this.isValidWolfismCombatTarget(target)) {
-            return;
+                || !this.isValidWolfismCombatTarget(target)
+                || !this.canAttack(target) || this.distanceToSqr(target) > 48.0D * 48.0D) {
+            return false;
         }
 
         LivingEntity owner = this.getOwner();
         if (owner != null && target == owner) {
-            return;
+            return false;
         }
 
+        net.ronm19.wolfism.staff.StaffGoalControl.cancel(this, this.goalSelector);
         this.wolfStaffCommanded = true;
         this.wolfStaffCommandMode = WolfStaffCommandMode.ATTACK;
         this.wolfStaffRecallTicks = 0;
@@ -889,9 +939,18 @@ public abstract class AbstractWolfismWolf extends Wolf {
         this.wolfStaffFocusedTargetTicks = Math.max(20, durationTicks);
         this.staffStuckTicks = 0;
         this.staffLastMovementSample = null;
+        this.clearFamilyDefense();
+        this.stopBeingAngry();
         this.setOrderedToSit(false);
+        this.setInSittingPose(false);
         this.getNavigation().stop();
+        this.setSprinting(false);
         this.setTarget(target);
+        if (this.getTarget() == target) return true;
+        // E.g. a recovering holiday wolf cannot accept an attack.
+        this.wolfStaffFocusedTarget = null;
+        this.wolfStaffFocusedTargetTicks = 0;
+        return false;
     }
 
     /**
@@ -905,6 +964,7 @@ public abstract class AbstractWolfismWolf extends Wolf {
             return;
         }
 
+        net.ronm19.wolfism.staff.StaffGoalControl.cancel(this, this.goalSelector);
         this.wolfStaffCommanded = true;
         this.wolfStaffCommandMode = WolfStaffCommandMode.FOLLOW;
         this.wolfStaffRecallTicks = 20 * 10;
@@ -915,8 +975,10 @@ public abstract class AbstractWolfismWolf extends Wolf {
         this.staffLastMovementSample = null;
 
         this.setOrderedToSit(false);
-        super.setTarget(null);
+        this.setInSittingPose(false);
+        this.stopBeingAngry();
         this.getNavigation().stop();
+        this.setSprinting(false);
         this.clearFire();
         this.clearHarmfulWolfStaffEffects();
 
@@ -943,15 +1005,33 @@ public abstract class AbstractWolfismWolf extends Wolf {
         }
         if (this.wolfStaffFocusedTarget != null && this.wolfStaffFocusedTargetTicks <= 0) {
             if (this.getTarget() == this.wolfStaffFocusedTarget) {
-                super.setTarget(null);
+                this.stopBeingAngry();
+                this.getNavigation().stop();
+                this.setSprinting(false);
             }
             this.wolfStaffFocusedTarget = null;
         }
 
-        LivingEntity owner = this.getOwner();
-        if (owner == null || !owner.isAlive() || owner.level() != this.level()) {
+        if (this.wolfStaffCommandMode == WolfStaffCommandMode.SIT) {
+            this.setOrderedToSit(true);
+            if (this.getTarget() != null || this.isAngry()) this.stopBeingAngry();
+            if (this.onGround() && !this.isInWater()) {
+                this.getNavigation().stop();
+                this.setSprinting(false);
+            }
             return;
         }
+        if (this.wolfStaffCommandMode == WolfStaffCommandMode.FOLLOW
+                && (this.getTarget() != null || this.isAngry())) {
+            this.stopBeingAngry();
+        }
+
+        LivingEntity owner = this.getOwner();
+        if (owner == null || !owner.isAlive() || owner.level() != this.level() || this.isNoAi()) {
+            return;
+        }
+        if (this.isOrderedToSit()) this.setOrderedToSit(false);
+        if (this.isInSittingPose()) this.setInSittingPose(false);
 
         if (this.wolfStaffRecallTicks > 0) {
             this.setOrderedToSit(false);
@@ -994,12 +1074,14 @@ public abstract class AbstractWolfismWolf extends Wolf {
             boolean invalid = this.wolfStaffFocusedTargetTicks <= 0
                     || !focused.isAlive()
                     || focused.level() != this.level()
-                    || this.isAlliedTo(focused)
+                    || !this.canAttack(focused)
                     || this.distanceToSqr(focused) > 48.0D * 48.0D;
 
             if (invalid) {
                 if (this.getTarget() == focused) {
-                    super.setTarget(null);
+                    this.stopBeingAngry();
+                    this.getNavigation().stop();
+                    this.setSprinting(false);
                 }
                 this.wolfStaffFocusedTarget = null;
                 this.wolfStaffFocusedTargetTicks = 0;
@@ -1040,7 +1122,9 @@ public abstract class AbstractWolfismWolf extends Wolf {
 
         LivingEntity current = this.getTarget();
         if (current != null && !this.isWolfStaffGuardThreat(current)) {
-            super.setTarget(null);
+            this.stopBeingAngry();
+            this.getNavigation().stop();
+            this.setSprinting(false);
             current = null;
         }
 
@@ -1049,7 +1133,7 @@ public abstract class AbstractWolfismWolf extends Wolf {
             LivingEntity threat = this.findWolfStaffHostileAroundOwner(owner, 14.0D);
             if (threat != null) {
                 this.setTarget(threat);
-                current = threat;
+                current = this.getTarget();
             }
         }
 
@@ -1062,12 +1146,10 @@ public abstract class AbstractWolfismWolf extends Wolf {
         this.setOrderedToSit(false);
 
         LivingEntity current = this.getTarget();
-        if (current != null
-                && (!current.isAlive()
-                || current.level() != this.level()
-                || owner.distanceToSqr(current) > 28.0D * 28.0D
-                || this.isAlliedTo(current))) {
-            super.setTarget(null);
+        if (current != null && !this.isWolfStaffAttackTarget(current)) {
+            this.stopBeingAngry();
+            this.getNavigation().stop();
+            this.setSprinting(false);
             current = null;
         }
 
@@ -1078,6 +1160,11 @@ public abstract class AbstractWolfismWolf extends Wolf {
                 this.setTarget(target);
             }
         }
+        // Idle attackers should rejoin the owner, not keep a stale chase path.
+        if (this.getTarget() == null && this.distanceToSqr(owner) > 10.0D * 10.0D
+                && this.isWolfismWorkTick(10)) {
+            this.moveForWolfStaff((ServerLevel) this.level(), owner, 1.1D, false);
+        }
     }
 
     private LivingEntity findWolfStaffHostileAroundOwner(LivingEntity owner, double radius) {
@@ -1086,8 +1173,8 @@ public abstract class AbstractWolfismWolf extends Wolf {
 
         for (LivingEntity candidate : WolfStaffThreatCache.around((ServerLevel) this.level(), owner)) {
             if (candidate == owner || candidate == this || this.isAlliedTo(candidate)
-                    || !this.isValidWolfismCombatTarget(candidate)
-                    || !owner.getBoundingBox().inflate(radius).intersects(candidate.getBoundingBox())) continue;
+                    || !this.canAttack(candidate)
+                    || owner.distanceToSqr(candidate) > radius * radius) continue;
 
             double distance = this.distanceToSqr(candidate);
             if (distance < bestDistance) {
@@ -1140,8 +1227,8 @@ public abstract class AbstractWolfismWolf extends Wolf {
         if (!this.wolfStaffCommanded
                 || this.wolfStaffCommandMode != WolfStaffCommandMode.GUARD
                 || target == null
-                || !target.isAlive()
-                || !(target instanceof Enemy)) {
+                || !this.isValidWolfismCombatTarget(target)
+                || !this.isWolfStaffThreat(target)) {
             return false;
         }
 
@@ -1156,13 +1243,14 @@ public abstract class AbstractWolfismWolf extends Wolf {
         if (!this.wolfStaffCommanded
                 || this.wolfStaffCommandMode != WolfStaffCommandMode.ATTACK
                 || target == null
-                || !target.isAlive()) {
+                || !this.isValidWolfismCombatTarget(target)) {
             return false;
         }
 
-        if (this.wolfStaffFocusedTarget != null) {
+        if (this.wolfStaffFocusedTarget != null && this.wolfStaffFocusedTargetTicks > 0) {
             return target == this.wolfStaffFocusedTarget;
         }
+        if (!this.isWolfStaffThreat(target)) return false;
 
         LivingEntity owner = this.getOwner();
         return owner != null
@@ -1173,6 +1261,16 @@ public abstract class AbstractWolfismWolf extends Wolf {
 
 
 
+    private boolean isWolfStaffThreat(LivingEntity target) {
+        if (target instanceof Enemy) return true;
+        if (target == this.familyDefenseTarget && this.hasFamilyDefenseEmergency()) return true;
+        if (target == this.getLastHurtByMob()
+                && this.tickCount - this.getLastHurtByMobTimestamp() <= 100) return true;
+        LivingEntity owner = this.getOwner();
+        return owner != null && target == owner.getLastHurtByMob()
+                && owner.tickCount - owner.getLastHurtByMobTimestamp() <= 100;
+    }
+
     public boolean beginFamilyDefense( LivingEntity attacker, LivingEntity protectedFamily ) {
         if (!(this.level() instanceof ServerLevel)
                 || !this.isTame()
@@ -1182,9 +1280,13 @@ public abstract class AbstractWolfismWolf extends Wolf {
                 || protectedFamily == null
                 || protectedFamily.level() != this.level()
                 || !this.isValidWolfismCombatTarget(attacker)
+                || this.wolfStaffFocusedTarget != null && this.wolfStaffFocusedTargetTicks > 0
+                        && attacker != this.wolfStaffFocusedTarget
                 || attacker == protectedFamily
                 || this.distanceToSqr(attacker)
                 > FAMILY_DEFENSE_MAX_PURSUIT_DISTANCE * FAMILY_DEFENSE_MAX_PURSUIT_DISTANCE
+                || this.wolfStaffCommanded && (this.wolfStaffCommandMode == WolfStaffCommandMode.FOLLOW
+                        || this.wolfStaffCommandMode == WolfStaffCommandMode.SIT)
                 || this.canParticipateInWolfismCombat() && !this.canUseActiveWolfismAbility()) {
             return false;
         }

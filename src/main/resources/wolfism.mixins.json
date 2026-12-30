@@ -5,7 +5,8 @@
   "mixins": [
     "HolidayWolfSpawnMixin",
     "HolidayWolfChunkGenerationMixin",
-    "WolfTemporaryBlockPlacementMixin"
+    "WolfTemporaryBlockPlacementMixin",
+    "GoalSelectorAccessor"
   ],
   "client": [
     "client.WolfSurfaceMixin"
@@ -15,9 +16,5 @@
   },
   "overwrites": {
     "requireAnnotations": true
-  },
-  "plugin": "net.ronm19.wolfism.mixin.WolfismMixinPlugin",
-  "server": [
-    "compat.PhotonServerRegistryMixin"
-  ]
+  }
 }

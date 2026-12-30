@@ -6,11 +6,14 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.ronm19.wolfism.staff.StaffMenuServer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
@@ -33,16 +36,7 @@ import net.ronm19.wolfism.entity.WolfStaffCombatRole;
 import net.ronm19.wolfism.entity.WolfStaffCommandMode;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Universal command item for owned Wolfism wolves.
- *
- * <p>Controls intentionally stay simple:</p>
- * <ul>
- *     <li>Right click with no aimed target: cycle mode and issue it.</li>
- *     <li>Right click toward a living target: focused tactical Attack.</li>
- *     <li>Shift + right click: emergency Recall within 100 blocks.</li>
- * </ul>
- */
+/** Universal command item. Use opens the server-owned menu without issuing an order. */
 public final class WolfStaffItem extends Item {
     private static final String MODE_KEY = "WolfStaffMode";
     private static final String RECALL_FLASH_KEY = "WolfStaffRecallFlash";
@@ -62,41 +56,9 @@ public final class WolfStaffItem extends Item {
 
     @Override
     public InteractionResult use(Level level, Player player, InteractionHand hand) {
-        ItemStack stack = player.getItemInHand(hand);
-
-        if (!(level instanceof ServerLevel serverLevel)) {
-            return InteractionResult.SUCCESS;
+        if (level instanceof ServerLevel && player instanceof ServerPlayer serverPlayer) {
+            StaffMenuServer.open(serverPlayer, hand);
         }
-
-        if (player.isShiftKeyDown()) {
-            recall(serverLevel, player, stack);
-            return InteractionResult.SUCCESS;
-        }
-
-        LivingEntity aimedTarget = findAimedTarget(serverLevel, player);
-        if (aimedTarget != null) {
-            setMode(stack, WolfStaffCommandMode.ATTACK);
-            int responders = dispatchFocusedAttack(serverLevel, player, aimedTarget);
-
-            player.sendOverlayMessage(Component.translatable(
-                    "message.wolfism.wolf_staff.focus_attack",
-                    aimedTarget.getDisplayName(),
-                    responders));
-
-            playCommandFeedback(serverLevel, player, WolfStaffCommandMode.ATTACK);
-            return InteractionResult.SUCCESS;
-        }
-
-        WolfStaffCommandMode next = getMode(stack).next();
-        setMode(stack, next);
-        int commanded = issueMode(serverLevel, player, next);
-
-        player.sendOverlayMessage(Component.translatable(
-                "message.wolfism.wolf_staff.mode",
-                Component.translatable("message.wolfism.wolf_staff.mode." + next.serializedName()),
-                commanded));
-
-        playCommandFeedback(serverLevel, player, next);
         return InteractionResult.SUCCESS;
     }
 
@@ -125,7 +87,10 @@ public final class WolfStaffItem extends Item {
     }
 
     private static void recall(ServerLevel level, Player player, ItemStack stack) {
-        List<AbstractWolfismWolf> wolves = ownedWolves(level, player, RECALL_RADIUS);
+        recallWolves(level, player, stack, ownedWolves(level, player, RECALL_RADIUS));
+    }
+
+    private static void recallWolves(ServerLevel level, Player player, ItemStack stack, List<AbstractWolfismWolf> wolves) {
         for (AbstractWolfismWolf wolf : wolves) {
             wolf.beginWolfStaffRecall();
         }
@@ -157,16 +122,16 @@ public final class WolfStaffItem extends Item {
 
     private static int dispatchFocusedAttack(ServerLevel level, Player player, LivingEntity target) {
         List<AbstractWolfismWolf> available = ownedWolves(level, player, FOCUS_DISPATCH_RADIUS);
-        available.removeIf(wolf -> !wolf.canParticipateInWolfismCombat()
-                || !wolf.canAttack(target));
+        available.removeIf(wolf -> !canMenuFocus(player, wolf, target));
 
         double targetDistance = player.distanceTo(target);
         available.sort(Comparator.comparingDouble(
                 wolf -> -dispatchScore(wolf, target, targetDistance)));
 
-        int count = Math.min(MAX_FOCUSED_RESPONDERS, available.size());
-        for (int i = 0; i < count; ++i) {
-            available.get(i).focusWolfStaffTarget(target, FOCUSED_TARGET_TICKS);
+        int count = 0;
+        for (AbstractWolfismWolf wolf : available) {
+            if (wolf.focusWolfStaffTarget(target, FOCUSED_TARGET_TICKS)) ++count;
+            if (count >= MAX_FOCUSED_RESPONDERS) break;
         }
         return count;
     }
@@ -282,6 +247,75 @@ public final class WolfStaffItem extends Item {
         }
 
         return !owner.isAlliedTo(entity);
+    }
+
+    /** The menu uses the same loaded, same-dimension AABB as existing Staff commands. */
+    public static List<AbstractWolfismWolf> availableMenuWolves(ServerLevel level, Player player) {
+        if (player.level() != level || !player.isAlive() || player.isSpectator()) return List.of();
+        return ownedWolves(level, player, NORMAL_COMMAND_RADIUS);
+    }
+
+    public static @Nullable LivingEntity menuAimedTarget(ServerLevel level, Player player) {
+        if (player.level() != level || !player.isAlive() || player.isSpectator()) return null;
+        return findAimedTarget(level, player);
+    }
+
+    public static boolean canMenuFocus(Player player, AbstractWolfismWolf wolf, LivingEntity target) {
+        return wolf.level() == player.level() && target.level() == player.level()
+                && wolf.isAlive() && wolf.isTame() && wolf.isOwnedBy(player)
+                && player.getBoundingBox().inflate(FOCUS_DISPATCH_RADIUS).intersects(wolf.getBoundingBox())
+                && !wolf.isNoAi()
+                && wolf.distanceToSqr(target) <= 48.0D * 48.0D
+                && isValidFocusedTarget(player, target) && wolf.canParticipateInWolfismCombat() && wolf.canAttack(target);
+    }
+
+    public record MenuCommandResult(int applied, Component feedback) {}
+
+    /** Shared authenticated dispatch for one selected wolf or the whole currently available pack. */
+    public static MenuCommandResult issueMenuCommand(ServerLevel level, Player player, ItemStack stack,
+            String command, @Nullable UUID selected) {
+        if (!(stack.getItem() instanceof WolfStaffItem) || player.level() != level
+                || player.getMainHandItem() != stack && player.getOffhandItem() != stack
+                || !player.isAlive() || player.isSpectator()) {
+            return new MenuCommandResult(0, Component.literal("Hold the Wolf Staff to issue orders."));
+        }
+        List<AbstractWolfismWolf> wolves = new ArrayList<>(availableMenuWolves(level, player));
+        if (selected != null) wolves.removeIf(wolf -> !wolf.getUUID().equals(selected));
+        if (wolves.isEmpty()) return new MenuCommandResult(0, Component.literal("No selected owned wolves are available here."));
+        if (command.equals("focus")) {
+            LivingEntity target = menuAimedTarget(level, player);
+            if (target == null) return new MenuCommandResult(0, Component.literal("Aim at a visible eligible target within 30 blocks."));
+            int count;
+            if (selected == null) {
+                count = dispatchFocusedAttack(level, player, target);
+            } else {
+                AbstractWolfismWolf wolf = wolves.getFirst();
+                count = canMenuFocus(player, wolf, target)
+                        && wolf.focusWolfStaffTarget(target, FOCUSED_TARGET_TICKS) ? 1 : 0;
+            }
+            if (count > 0) {
+                setMode(stack, WolfStaffCommandMode.ATTACK);
+                playCommandFeedback(level, player, WolfStaffCommandMode.ATTACK);
+            }
+            return new MenuCommandResult(count, Component.translatable("message.wolfism.wolf_staff.focus_attack", target.getDisplayName(), count));
+        }
+        if (command.equals("recall")) {
+            recallWolves(level, player, stack, wolves);
+            return new MenuCommandResult(wolves.size(), Component.translatable("message.wolfism.wolf_staff.recall", wolves.size()));
+        }
+        WolfStaffCommandMode mode = switch (command) {
+            case "follow" -> WolfStaffCommandMode.FOLLOW;
+            case "sit" -> WolfStaffCommandMode.SIT;
+            case "guard" -> WolfStaffCommandMode.GUARD;
+            case "attack" -> WolfStaffCommandMode.ATTACK;
+            default -> null;
+        };
+        if (mode == null) return new MenuCommandResult(0, Component.literal("Unknown Staff command."));
+        for (AbstractWolfismWolf wolf : wolves) wolf.applyWolfStaffCommand(mode);
+        setMode(stack, mode);
+        playCommandFeedback(level, player, mode);
+        return new MenuCommandResult(wolves.size(), Component.translatable("message.wolfism.wolf_staff.mode",
+                Component.translatable("message.wolfism.wolf_staff.mode." + mode.serializedName()), wolves.size()));
     }
 
     public static WolfStaffCommandMode getMode(ItemStack stack) {

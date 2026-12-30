@@ -214,4 +214,11 @@ public final class TimberWolf extends AbstractWolfismWolf {
         return level.getBlockState(pos.below()).is(BlockTags.WOLVES_SPAWNABLE_ON)
                 && isBrightEnoughToSpawn(level, pos);
     }
+
+    /** Manual menu adapter; original automatic methods remain unchanged. */
+    @Override
+    public java.util.List<net.ronm19.wolfism.staff.StaffAbility> wolfStaffAbilities() {
+        return java.util.List.of(net.ronm19.wolfism.staff.StaffAbility.passive("pack_instincts", "Forest Pack Instincts",
+                "Forest-cover awareness, coordinated hunting and family defense continue through the existing AI."));
+    }
 }

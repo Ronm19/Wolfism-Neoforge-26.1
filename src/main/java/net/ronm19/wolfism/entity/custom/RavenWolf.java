@@ -2972,4 +2972,32 @@ public final class RavenWolf extends AbstractWolfismWolf {
             raven.setXRot(Mth.approachDegrees(raven.getXRot(), Mth.clamp(pitch, -25.0F, 25.0F), 4.0F));
         }
     }
+
+    /** Manual menu activation shares the existing AI ability state and requirements. */
+    @Override
+    public java.util.List<net.ronm19.wolfism.staff.StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return super.wolfStaffAbilities();
+        LivingEntity existing = this.getTarget();
+        LivingEntity sensed = this.getBrain().getMemory(ModMemoryModuleTypes.RAVEN_PRIORITY_THREAT.get()).orElse(null);
+        LivingEntity family = this.hasFamilyDefenseEmergency() ? this.getFamilyDefenseTarget() : null;
+        LivingEntity priority = existing != null && this.isValidRavenCombatTarget(existing) ? existing
+                : family != null && this.isValidRavenCombatTarget(family) ? family : sensed;
+        int hostiles = this.getBrain().getMemory(ModMemoryModuleTypes.RAVEN_HOSTILE_COUNT.get()).orElse(0);
+        int ravens = this.getBrain().getMemory(ModMemoryModuleTypes.RAVEN_NEARBY_RAVEN_COUNT.get()).orElse(1);
+        boolean meaningful = this.theftTargetPos != null && this.getBrain().hasMemoryValue(ModMemoryModuleTypes.RAVEN_LOOT_POS.get())
+                || priority != null && hostiles >= 2;
+        boolean rage = !this.isRavensRageActive() && priority != null && !(priority instanceof Creeper)
+                && this.isValidRavenCombatTarget(priority) && this.shouldStartRavensRage(priority, hostiles, ravens)
+                && (priority == existing || this.isWithinWolfismPhysicalAggroAcquireRange(priority));
+        return java.util.List.of(
+                net.ronm19.wolfism.staff.StaffAbility.attempted("eye_of_raven", "Eye of Raven", "Use the existing discovery or combat awareness state.",
+                        Math.max(this.abilityLockoutTicks, this.eyeOfRavenCooldownTicks), meaningful && !this.isEyeOfRavenActive(),
+                        "Needs a real discovered loot target or sensed combat with at least two hostiles, and no active Eye of Raven.",
+                        () -> this.tryStartEyeOfRaven(level, meaningful)),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("ravens_rage", "Raven's Rage", "Start the existing coordinated aerial combat state.",
+                        Math.max(this.abilityLockoutTicks, this.ravensRageCooldownTicks), rage,
+                        "Needs a valid current or nearby sensed threat and family emergency, heavy pressure or coordinated pack combat.",
+                        () -> { this.startRavensRage(level, priority); return this.isRavensRageActive(); }),
+                net.ronm19.wolfism.staff.StaffAbility.passive("raven_scouting", "Reconnaissance, Loot and Revenge", "Existing scouting, generated-container checks, loot return, revenge memory and flight steering remain automatic."));
+    }
 }

@@ -619,4 +619,29 @@ public final class EndWolf extends AbstractWolfismWolf {
                 && level.getFluidState(pos).isEmpty()
                 && level.getBlockState(pos).isAir();
     }
+
+    /** Manual menu adapter; original automatic methods remain unchanged. */
+    @Override
+    public java.util.List<net.ronm19.wolfism.staff.StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return super.wolfStaffAbilities();
+        LivingEntity target = this.getTarget();
+        boolean valid = target != null && !(target instanceof Creeper) && this.isValidEndCombatTarget(target);
+        double distance = valid ? this.distanceToSqr(target) : 0.0D;
+        boolean step = valid && distance >= ENDER_STEP_MIN_RANGE * ENDER_STEP_MIN_RANGE
+                && distance <= ENDER_STEP_MAX_RANGE * ENDER_STEP_MAX_RANGE
+                && (Math.abs(target.getY() - this.getY()) > 1.5D || !this.getSensing().hasLineOfSight(target) || distance >= 6.5D * 6.5D);
+        boolean pursuit = valid && distance >= PURSUIT_MIN_RANGE * PURSUIT_MIN_RANGE && distance <= PURSUIT_MAX_RANGE * PURSUIT_MAX_RANGE;
+        boolean pack = valid && distance >= 3.5D * 3.5D && distance <= 169.0D && this.getPackAttackersOn(level, target).size() >= 2;
+        return java.util.List.of(
+                net.ronm19.wolfism.staff.StaffAbility.attempted("ender_step", "Ender Step", "Use the existing short tactical teleport.",
+                        Math.max(this.teleportLockoutTicks, this.enderStepCooldownTicks), step,
+                        "Needs a valid target in step range with a positioning obstacle; safe landing is checked on use.", () -> this.tryEnderStep(level, target)),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("teleport_pursuit", "Teleport Pursuit", "Close a large combat gap through the existing safe teleport.",
+                        Math.max(this.teleportLockoutTicks, this.pursuitTeleportCooldownTicks), pursuit,
+                        "Needs a valid distant target within pursuit range; safe landing is checked on use.", () -> this.tryTeleportPursuit(level, target)),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("pack_reposition", "Pack Repositioning", "Use the existing coordinated pack combat positions.",
+                        Math.max(this.teleportLockoutTicks, this.packRepositionCooldownTicks), pack,
+                        "Needs at least two attacking End Wolves and a valid target 3.5-13 blocks away; safe landing is checked on use.", () -> this.tryPackReposition(level, target)),
+                net.ronm19.wolfism.staff.StaffAbility.passive("void_awareness", "Void Awareness", "Safe-ground tracking and emergency fall recovery remain automatic."));
+    }
 }

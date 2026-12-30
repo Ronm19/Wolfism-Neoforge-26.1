@@ -6,6 +6,7 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 import net.ronm19.wolfism.Wolfism;
 import net.ronm19.wolfism.registry.custom.item.CreatorWolfSpawnEggItem;
 import net.ronm19.wolfism.registry.custom.item.WolfStaffItem;
+import net.ronm19.wolfism.registry.custom.item.WolfCodexItem;
 
 public final class ModItems {
     public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(Wolfism.MOD_ID);
@@ -13,6 +14,9 @@ public final class ModItems {
     public static final DeferredItem<WolfStaffItem> WOLF_STAFF = ITEMS.registerItem(
             "wolf_staff",
             properties -> new WolfStaffItem(properties.stacksTo(1)));
+
+    public static final DeferredItem<WolfCodexItem> WOLF_CODEX = ITEMS.registerItem(
+            "wolf_codex", properties -> new WolfCodexItem(properties.stacksTo(1)));
 
     public static final DeferredItem<SpawnEggItem> TIMBER_WOLF_SPAWN_EGG = ITEMS.registerItem(
             "timber_wolf_spawn_egg",

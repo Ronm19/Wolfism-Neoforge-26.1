@@ -212,4 +212,11 @@ public final class SandWolf extends AbstractWolfismWolf {
                 || ground.is(BlockTags.WOLVES_SPAWNABLE_ON);
         return validGround && isBrightEnoughToSpawn(level, pos);
     }
+
+    /** Manual menu adapter; original automatic methods remain unchanged. */
+    @Override
+    public java.util.List<net.ronm19.wolfism.staff.StaffAbility> wolfStaffAbilities() {
+        return java.util.List.of(net.ronm19.wolfism.staff.StaffAbility.passive("pack_instincts", "Desert Pack Instincts",
+                "Desert hunting, pack movement and family defense continue through the existing AI."));
+    }
 }

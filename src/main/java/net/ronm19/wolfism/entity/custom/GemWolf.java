@@ -1,5 +1,7 @@
 package net.ronm19.wolfism.entity.custom;
 
+import net.ronm19.wolfism.staff.StaffAbility;
+
 import net.ronm19.wolfism.vfx.WolfVfx;
 
 import com.google.common.collect.ImmutableList;
@@ -1035,5 +1037,30 @@ public final class GemWolf extends AbstractWolfismWolf {
                 || ground.is(Blocks.GRAVEL)
                 || ground.is(Blocks.CALCITE);
         return mountainGround && isBrightEnoughToSpawn(level, pos);
+    }
+
+    // Manual Staff intents share existing state; automatic AI remains active.
+
+    @Override
+    public java.util.List<StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return java.util.List.of();
+        ServerPlayer owner = getGemOwner();
+        BlockPos ore = getBrain().getMemory(ModMemoryModuleTypes.GEM_ORE_POS.get()).orElse(null);
+        boolean utility = canUseGemUtility();
+        boolean near = owner != null && owner.level() == level;
+        return java.util.List.of(
+            StaffAbility.attempted("vein_mark", "Vein Mark", "Mark the remembered ore vein. Exact ore and mark eligibility are checked on activation.",
+                Math.max(utilityLockoutTicks, getBrain().getMemory(ModMemoryModuleTypes.GEM_VEIN_MARK_COOLDOWN.get()).orElse(0)),
+                utility && near && ore != null && distanceToSqr(owner) <= 20 * 20,
+                "Needs remembered ore and the owner within 20 blocks.", () -> tryVeinMark(level)),
+            StaffAbility.attempted("crystal_dash", "Crystal Dash", "Use the existing mining dash. Ore, obstacle, terrain and griefing conditions are checked on activation.",
+                Math.max(utilityLockoutTicks, getBrain().getMemory(ModMemoryModuleTypes.GEM_CRYSTAL_DASH_COOLDOWN.get()).orElse(0)),
+                utility && near && ore != null && distanceToSqr(owner) <= 14 * 14 && level.getGameRules().get(GameRules.MOB_GRIEFING),
+                "Needs remembered ore, the owner within 14 blocks and mobGriefing enabled.", () -> tryStartCrystalDash(level)),
+            StaffAbility.attempted("geo_resonance", "Geo Resonance", "Reveal underground ore through the existing ultimate. Four distinct ore deposits are checked on activation, not by menu polling.",
+                Math.max(utilityLockoutTicks, getBrain().getMemory(ModMemoryModuleTypes.GEM_GEO_RESONANCE_COOLDOWN.get()).orElse(0)),
+                utility && near && distanceToSqr(owner) <= 16 * 16 && !hasPackActiveGeoResonance() && !level.canSeeSky(owner.blockPosition()),
+                "Needs the owner underground within 16 blocks and no active pack resonance.", () -> tryStartGeoResonance(level)),
+            StaffAbility.passive("gem_sense", "Gem Sense and Miner's Instinct", "Ore detection and mining support continue automatically; manual utility shares pack cooldowns."));
     }
 }

@@ -553,4 +553,17 @@ public final class ZombieWolf extends AbstractWolfismWolf {
         // WOLVES_SPAWNABLE_ON block tag and avoids raw-light edge cases.
         return level.getLevel().isDarkOutside();
     }
+
+    /** Manual menu adapter; original automatic methods remain unchanged. */
+    @Override
+    public java.util.List<net.ronm19.wolfism.staff.StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return super.wolfStaffAbilities();
+        return java.util.List.of(
+                net.ronm19.wolfism.staff.StaffAbility.attempted("deathless_rush", "Deathless Rush", "Use the existing low-health combat boost.",
+                        Math.max(this.abilityLockoutTicks, this.getBrain().getMemory(ModMemoryModuleTypes.ZOMBIE_DEATHLESS_RUSH_COOLDOWN.get()).orElse(0)),
+                        this.getPrimaryZombieTarget() != null && this.getHealth() / this.getMaxHealth() <= DEATHLESS_RUSH_HEALTH_RATIO,
+                        "Needs low health and a valid combat target.", () -> this.tryDeathlessRush(level)),
+                net.ronm19.wolfism.staff.StaffAbility.passive("rise_again", "Rise Again", "Lethal-hit prevention remains an automatic reaction and retains its existing cooldown."),
+                net.ronm19.wolfism.staff.StaffAbility.passive("undying_flesh", "Undying Flesh and Grave Scent", "Existing recovery, scent tracking and bite effects remain automatic."));
+    }
 }

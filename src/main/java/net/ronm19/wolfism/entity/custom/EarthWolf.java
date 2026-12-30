@@ -1417,4 +1417,39 @@ public final class EarthWolf extends AbstractWolfismWolf {
                 || ground.is(Blocks.GRAVEL);
         return earthGround && level.getFluidState(pos).isEmpty();
     }
+
+    /** Manual requests reuse the existing AI readiness predicates and activation paths. */
+    @Override
+    public java.util.List<net.ronm19.wolfism.staff.StaffAbility> wolfStaffAbilities() {
+        return java.util.List.of(
+                net.ronm19.wolfism.staff.StaffAbility.attempted("earth_charge", "Earth Charge",
+                        "Charge the current enemy using the existing tracking and collision behavior.",
+                        this.getBrain().getMemory(ModMemoryModuleTypes.EARTH_CHARGE_COOLDOWN.get()).orElse(0),
+                        this.canStartChargeAgainst(this.getTarget())
+                        && !this.isWolfStaffGoalRunning(net.ronm19.wolfism.entity.ai.goal.EarthChargeGoal.class)
+                        && this.canAdmitWolfStaffGoal(net.ronm19.wolfism.entity.ai.goal.EarthChargeGoal.class), "Needs a valid target in range and line of sight, ground contact and no conflicting ability. Also unavailable while already aiming/charging or while a higher-priority movement owns its controls.",
+                        () -> this.startWolfStaffGoal(net.ronm19.wolfism.entity.ai.goal.EarthChargeGoal.class)),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("dirt_shell", "Dirt Shell",
+                        "Raise the existing temporary earth defense around an eligible ally.",
+                        this.getBrain().getMemory(ModMemoryModuleTypes.EARTH_DIRT_SHELL_COOLDOWN.get()).orElse(0),
+                        this.canStartDirtShell(), "Needs an endangered nearby ally or close combat, usable earth and terrain permission.",
+                        () -> this.beginDirtShell()),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("shockwave", "Shockwave",
+                        "Release the existing close-range earth shockwave.",
+                        this.getBrain().getMemory(ModMemoryModuleTypes.EARTH_SHOCKWAVE_COOLDOWN.get()).orElse(0),
+                        this.canStartShockwave(), "Needs nearby combat threats, ground contact and no active Earthquake.",
+                        () -> this.performShockwave()),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("dirt_blast", "Dirt Blast",
+                        "Launch the existing temporary-earth attack at the current target.",
+                        this.getBrain().getMemory(ModMemoryModuleTypes.EARTH_DIRT_BLAST_COOLDOWN.get()).orElse(0),
+                        this.canStartDirtBlastAgainst(this.getTarget())
+                        && !this.isWolfStaffGoalRunning(net.ronm19.wolfism.entity.ai.goal.EarthDirtBlastGoal.class)
+                        && this.canAdmitWolfStaffGoal(net.ronm19.wolfism.entity.ai.goal.EarthDirtBlastGoal.class), "Needs valid ranged combat, usable earth and terrain permission. Also unavailable while already aiming/charging or while a higher-priority movement owns its controls.",
+                        () -> this.startWolfStaffGoal(net.ronm19.wolfism.entity.ai.goal.EarthDirtBlastGoal.class)),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("earthquake", "Earthquake",
+                        "Start the existing large earth battlefield ability.",
+                        this.getBrain().getMemory(ModMemoryModuleTypes.EARTH_EARTHQUAKE_COOLDOWN.get()).orElse(0),
+                        this.canStartEarthquake(), "Needs multiple threats, a heavyweight target or an endangered family member; no nearby pack Earthquake.",
+                        () -> this.beginEarthquake()));
+    }
 }

@@ -1600,4 +1600,37 @@ public final class SpectralWolf extends AbstractWolfismWolf {
             this.massPossession = massPossession;
         }
     }
+
+    /** Manual menu activation shares the existing AI ability state and requirements. */
+    @Override
+    public java.util.List<net.ronm19.wolfism.staff.StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return super.wolfStaffAbilities();
+        int hostiles = this.getBrain().getMemory(ModMemoryModuleTypes.SPECTRAL_HOSTILE_COUNT.get()).orElse(0);
+        LivingEntity family = this.getBrain().getMemory(ModMemoryModuleTypes.SPECTRAL_VULNERABLE_FAMILY.get()).orElse(null);
+        LivingEntity enemy = this.getBrain().getMemory(ModMemoryModuleTypes.SPECTRAL_PHASE_TARGET.get()).orElse(null);
+        LivingEntity phase = family != null && family.isAlive() && this.isSpectralFamilyMember(family) && !this.hasLineOfSight(family)
+                ? family : enemy != null && enemy.isAlive() && this.isValidSpectralThreat(enemy) && !this.hasLineOfSight(enemy) ? enemy : null;
+        LivingEntity possessed = this.findBestPossessionTarget(level);
+        boolean free = this.spectralPhaseTicks <= 0;
+        boolean field = free && this.massPossessionTicks <= 0 && this.hauntingFieldTicks <= 0 && hostiles >= 3
+                && this.countThreatsAround(level, this.position(), HAUNTING_FIELD_RADIUS) >= 3;
+        boolean mass = free && this.massPossessionTicks <= 0 && hostiles >= 5
+                && this.countThreatsAround(level, this.position(), MASS_POSSESSION_RADIUS) >= 5;
+        boolean shift = free && this.etherealShiftTicks <= 0 && hostiles >= 2 && this.getHealth() <= this.getMaxHealth() * .60F;
+        boolean possession = free && this.massPossessionTicks <= 0 && possessed != null
+                && possessed.isAlive() && this.isValidSpectralThreat(possessed) && this.distanceToSqr(possessed) <= POSSESSION_RANGE * POSSESSION_RANGE;
+        return java.util.List.of(
+                net.ronm19.wolfism.staff.StaffAbility.attempted("ethereal_shift", "Ethereal Shift", "Use the existing proactive defense under heavy low-health pressure; damage reactions remain automatic.",
+                        this.etherealShiftCooldownTicks, shift, "Needs at least two sensed threats, low health and no active phase or shift.", () -> this.startEtherealShift(level)),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("spectral_phase", "Spectral Phase", "Use the existing controlled phase to reinforce family or approach a threat behind matter.",
+                        this.spectralPhaseCooldownTicks, free && phase != null && phase.level() == level,
+                        "Needs a sensed vulnerable family member or valid threat behind an obstacle; safe exit is checked on use.", () -> this.trySpectralPhase(level, phase)),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("possession", "Possession", "Use the existing ordinary, elite or boss-appropriate possession response.",
+                        this.possessionCooldownTicks, possession, "Needs an eligible nearby mob threat and no active phase or Mass Possession.", () -> this.tryPossession(level, possessed)),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("haunting_field", "Haunting Field", "Start the existing local threat-control field.",
+                        this.hauntingFieldCooldownTicks, field, "Needs at least three sensed and nearby threats, with no active phase, field or Mass Possession.", () -> this.startHauntingField(level)),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("mass_possession", "Mass Possession", "Use the existing major battlefield possession ability.",
+                        this.massPossessionCooldownTicks, mass, "Needs at least five sensed and nearby threats, with no active phase or Mass Possession.", () -> this.startMassPossession(level)),
+                net.ronm19.wolfism.staff.StaffAbility.passive("ghost_bite", "Ghost Bite", "The existing bite consequence and damage-triggered defense remain automatic."));
+    }
 }

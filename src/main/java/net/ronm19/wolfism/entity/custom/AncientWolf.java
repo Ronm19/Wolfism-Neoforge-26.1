@@ -1,5 +1,7 @@
 package net.ronm19.wolfism.entity.custom;
 
+import net.ronm19.wolfism.staff.StaffAbility;
+
 import net.ronm19.wolfism.vfx.WolfVfx;
 
 import com.google.common.collect.ImmutableList;
@@ -2062,4 +2064,28 @@ public final class AncientWolf extends AbstractWolfismWolf {
         EXPLOSION,
         MAGIC
     }
+    // Staff descriptions are read-only; deferred actions reuse the existing ability lifecycle.
+
+    @Override
+    public java.util.List<StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return java.util.List.of();
+        boolean ready = this.canUseActiveWolfismAbility();
+        LivingEntity vulnerable = this.getBrain().getMemory(ModMemoryModuleTypes.ANCIENT_VULNERABLE_FAMILY.get()).orElse(null);
+        int hostiles = this.getBrain().getMemory(ModMemoryModuleTypes.ANCIENT_HOSTILE_COUNT.get()).orElse(0);
+        return java.util.List.of(
+                StaffAbility.attempted("ancestral_howl", "Ancestral Howl", "Begin Ancient's existing family defense state and normal timed pulses.",
+                        this.ancestralHowlCooldownTicks, ready && this.ancestralHowlTicks <= 0 && this.echoesTicks <= 0
+                                && this.shouldStartAncestralHowl(vulnerable, hostiles),
+                        "Requires vulnerable family, four sensed threats, or an active adaptation with three threats; no current Howl or Echoes.",
+                        () -> this.startAncestralHowl(level)),
+                StaffAbility.attempted("echoes_of_ancestors", "Echoes of Ancestors", "Begin the original emergency defense ultimate, replacing an active lesser Howl as usual.",
+                        this.echoesCooldownTicks, ready && this.echoesTicks <= 0 && this.shouldStartEchoes(level, vulnerable, hostiles),
+                        "Requires two critical family members, vulnerable family with four threats, or seven sensed threats; no current Echoes.",
+                        () -> this.startEchoesOfAncestors(level)),
+                StaffAbility.passive("ancestral_bite", "Ancestral Bite", "The original bite bonus still requires a real melee attack."),
+                StaffAbility.passive("survival_adaptation", "Survival Adaptation", "Adaptation is earned from real threat exposure; the Staff does not grant or choose it."),
+                StaffAbility.passive("ancestral_guidance", "Ancestral Guidance", "Family guidance and defensive positioning continue through the existing AI."),
+                StaffAbility.passive("ancient_endurance", "Ancient Endurance", "The original endurance and survival reactions remain automatic."));
+    }
+
 }

@@ -1,5 +1,7 @@
 package net.ronm19.wolfism.entity.custom;
 
+import net.ronm19.wolfism.staff.StaffAbility;
+
 import net.ronm19.wolfism.vfx.WolfVfx;
 
 import java.util.ArrayList;
@@ -474,7 +476,8 @@ public final class CreatorWolf extends AbstractWolfismWolf {
 
         refreshStateAttributes();
 
-        if (this.isOrderedToSit() || this.isInSittingPose()) {
+        if (!this.canUseActiveWolfismAbility()) {
+            clearAdultCombatState();
             syncDebugMemories();
             return;
         }
@@ -1213,10 +1216,13 @@ public final class CreatorWolf extends AbstractWolfismWolf {
         for (Wolf wolf : findFamilyWolves(level, FAMILY_RADIUS)) {
             if (wolf == this || wolf.isBaby() || wolf.isOrderedToSit() || wolf.isInSittingPose()) continue;
             if (!wolf.canAttack(priority)) continue;
+            if (wolf instanceof AbstractWolfismWolf companion
+                    && !companion.acceptsAutonomousWolfismCombatOrders()) continue;
 
             LivingEntity current = wolf.getTarget();
             if (emergency || current == null || !current.isAlive() || creatorWillTicks > 0) {
                 wolf.setTarget(priority);
+                if (wolf.getTarget() != priority) continue;
                 if ((emergency || creatorWillTicks > 0)
                         && wolf.distanceToSqr(priority) > 2.5D * 2.5D) {
                     wolf.getNavigation().moveTo(priority, creatorWillTicks > 0 ? 1.32D : 1.24D);
@@ -1598,4 +1604,60 @@ public final class CreatorWolf extends AbstractWolfismWolf {
         }
         refreshStateAttributes();
     }
+    // Manual Staff requests reuse the normal ability lifecycle; automatic AI remains unchanged.
+
+    @Override
+    public java.util.List<StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return java.util.List.of();
+        boolean ready = this.canUseActiveWolfismAbility() && !this.isRecoveryActive() && !this.isWaitingForBond();
+        LivingEntity target = this.getTarget();
+        boolean targetValid = this.isPotentialCreatorThreat(target) && target.level() == level;
+        boolean beamTarget = targetValid
+                && this.distanceToSqr(target) >= BEAM_MIN_RANGE * BEAM_MIN_RANGE
+                && this.distanceToSqr(target) <= BEAM_MAX_RANGE * BEAM_MAX_RANGE
+                && this.hasLineOfSight(target)
+                && (target instanceof Creeper || this.scoreCreatorThreat(target) >= 95.0D || target.getMaxHealth() >= 40.0F);
+        boolean touchFamily = this.findWolfismFamily(level, TOUCH_RADIUS).stream()
+                .filter(wolf -> wolf != this && !wolf.isBaby() && !wolf.isOrderedToSit() && !wolf.isInSittingPose())
+                .anyMatch(wolf -> wolf.getTarget() != null || wolf.getHealth() / Math.max(1.0F, wolf.getMaxHealth()) < 0.70F);
+        LivingEntity endangered = this.getBrain().getMemory(ModMemoryModuleTypes.CREATOR_ENDANGERED_FAMILY.get())
+                .filter(LivingEntity::isAlive).orElse(null);
+        LivingEntity attacker = this.getBrain().getMemory(ModMemoryModuleTypes.CREATOR_FAMILY_ATTACKER.get())
+                .filter(this::isPotentialCreatorThreat).orElse(null);
+        boolean intervention = endangered != null && attacker != null
+                && endangered.level() == level && attacker.level() == level
+                && this.distanceToSqr(endangered) <= INTERVENTION_RADIUS * INTERVENTION_RADIUS
+                && (endangered.getHealth() / Math.max(1.0F, endangered.getMaxHealth()) <= 0.48D || endangered == this.getOwner());
+        int hostiles = this.getBrain().getMemory(ModMemoryModuleTypes.CREATOR_HOSTILE_COUNT.get()).orElse(0);
+        int family = this.getBrain().getMemory(ModMemoryModuleTypes.CREATOR_FAMILY_COUNT.get()).orElse(1);
+        boolean familyDanger = this.getBrain().hasMemoryValue(ModMemoryModuleTypes.CREATOR_ENDANGERED_FAMILY.get());
+        String unavailable = this.isRecoveryActive() || this.isWaitingForBond() ? "Creator is recovering or awaiting its bond. " : "";
+        return java.util.List.of(
+                StaffAbility.attempted("creator_beam", "Creator Beam", "Fire the original beam at the current combat target, retaining its threat-dependent cooldown.",
+                        this.beamCooldownTicks, ready && beamTarget,
+                        unavailable + "Requires a visible hostile target 3-48 blocks away: a Creeper, a significant threat, or at least 40 maximum health.",
+                        () -> this.tryCreatorBeam(level, target)),
+                StaffAbility.attempted("creators_touch", "Creator's Touch", "Amplify the eligible family specialist selected by Creator's normal need ranking.",
+                        this.touchCooldownTicks, ready && this.isTame() && touchFamily,
+                        unavailable + "Requires a standing adult family wolf within 18 blocks that is fighting or below 70% health.",
+                        () -> this.tryCreatorsTouch(level)),
+                StaffAbility.attempted("creators_intervention", "Creator's Intervention", "Protect the currently sensed endangered family member using the original intervention.",
+                        this.interventionCooldownTicks, ready && this.isTame() && intervention,
+                        unavailable + "Requires a sensed family attacker and endangered family within 28 blocks, at 48% health or less unless it is the owner.",
+                        () -> this.tryCreatorsIntervention(level)),
+                StaffAbility.attempted("perfect_instinct", "Perfect Instinct", "Activate the original combat instinct against the current meaningful threat.",
+                        this.perfectInstinctCooldownTicks, ready && this.perfectInstinctTicks <= 0 && targetValid
+                                && (hostiles >= 3 || this.adaptationRepeats >= 2 || target.getMaxHealth() >= 55.0F),
+                        unavailable + "Requires a hostile combat target and three sensed threats, two adaptation repeats, or a target with 55 maximum health; cannot restart an active instinct.",
+                        () -> this.tryPerfectInstinct(level, target)),
+                StaffAbility.attempted("creators_will", "Creator's Will", "Begin the original family amplification ultimate.",
+                        this.creatorWillCooldownTicks, ready && this.isTame() && this.creatorWillTicks <= 0 && family >= 2
+                                && (familyDanger || hostiles >= 4 || targetValid && target.getMaxHealth() >= 80.0F),
+                        unavailable + "Requires at least two sensed family members and family danger, four threats, or a hostile target with 80 maximum health; cannot restart an active Will.",
+                        () -> this.tryCreatorsWill(level, target)),
+                StaffAbility.passive("adaptive_instinct", "Adaptive Instinct", "Damage-pattern learning, counters, dodges, and terrain escape remain automatic reactions."),
+                StaffAbility.passive("creations_presence", "Creation's Presence", "Creator's existing family presence and specialist behavior continue automatically."),
+                StaffAbility.passive("creator_recovery", "Creator Recovery", "The original lethal recovery and bond lifecycle remain automatic and cannot be forced or skipped."));
+    }
+
 }

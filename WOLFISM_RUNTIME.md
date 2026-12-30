@@ -5,9 +5,9 @@
 Use Minecraft **26.1.2**, NeoForge **26.1.2.94 or later**, and Java **25**.
 The Survival Lab profile uses NeoForge **26.1.2.109**. Install the single
 `wolfism-1.0.0.jar` in the client and server `mods` folders. NeoForge discovers its
-embedded original libraries automatically. Existing separate copies are unnecessary;
-third-party modpacks that select other dependency versions need their own compatibility
-check. The Photon server compatibility hook is deliberately limited to version 26.1.2.2.
+unchanged embedded TerraBlender library automatically. No separate effects library is
+needed: Wolfism renders its own effects through Minecraft's particle system. Modpacks
+that select another TerraBlender version need their own compatibility check.
 
 Public Wolfism 1.0.0 uses the Minecraft/NeoForge family introduced during the
 internal builds after Wolfism 1.1.1. The supported Waystones release needs this newer
@@ -25,7 +25,14 @@ for emergency rescue cues.
 
 ## Companion controls and Waystones
 
-Right-click an owned wolf normally to sit it down or stand it up. That individual
+Right-click with the Wolf Staff to open the non-pausing command menu. Right-click
+an owned Wolfism wolf with the Staff to open with that individual selected. Opening,
+selecting or searching issues no command. Choose All nearby for pack orders or one
+wolf for its orders and manual ability cards. Automatic Brain AI remains active;
+manual requests share its existing cooldowns, resources, target checks and windups.
+See the [Staff menu guide](docs/WOLF_STAFF_MENU.md) for the full controls and scope.
+
+Without the Staff, right-click an owned wolf normally to sit it down or stand it up. That individual
 order releases its previous Staff command, including Staff SIT, so the Staff no
 longer immediately reverses the manual order. Use the Staff again to give it a new
 pack command. Feeding, dyeing and armor interactions keep the current Staff order.
@@ -89,33 +96,32 @@ transactions across Minecraft's independently written chunk and saved-data files
 
 | Component | Release | Location in the package | License |
 | --- | --- | --- | --- |
-| Photon | 26.1.2.2 | Wolfism's Jar-in-Jar directory | CC BY-NC-SA 4.0 plus author terms |
-| LowDragLib2 | 26.1.2.39 | Wolfism's Jar-in-Jar directory | LGPL-3.0 |
 | TerraBlender | 26.1.0.2 | Wolfism's Jar-in-Jar directory | LGPLv3 |
-| KilaGraph | 26.1.0.14 | Nested inside original Photon | MIT |
-| Kotlin standard library | 2.1.20 | Nested inside original LowDragLib2 | Apache-2.0 |
-| Taffy-Java | 1.1.4 | Nested inside original LowDragLib2 | MIT |
 
-All six binaries are byte-for-byte unchanged. Their SHA-256 hashes, official source
-URLs, source commits, and license/source archive hashes are in
+TerraBlender is the only nested runtime library. Its binary remains byte-for-byte
+unchanged. Its SHA-256 hash, official source URL, source commit and license/source
+archive hashes are recorded in
 `src/main/resources/META-INF/licenses/wolfism-runtime/PROVENANCE.json`; the same entry
-is included inside the built jar. `NOTICE.txt` beside it supplies credits and library
-replacement instructions. The complete matching LGPL source archives, including their
-build scripts, are in `META-INF/third-party-sources` inside the jar and project resources.
-They are ordinary source ZIPs, outside NeoForge's mod discovery directory.
+is included inside the built JAR. `NOTICE.txt` beside it supplies credit and replacement
+instructions. Complete matching source, including its original build scripts, is
+available from the exact upstream download recorded in NOTICE and PROVENANCE.
+The development-source archive is excluded from runtime resources because it
+contains Windows batch launchers. The LGPL and accompanying GPL texts remain
+included. Keep the source directions from [upload notes](docs/CURSEFORGE_UPLOAD.md)
+beside the public binary and maintain corresponding-source availability.
 
 Wolfism's own license applies to its own work. It does not remove the LGPL rights to
-modify, replace, or reverse engineer the covered libraries to debug modifications.
-An interface-compatible modified library can replace its separate nested ZIP entry;
-there is no proprietary signature/encryption check. Preserve its nested dependencies
-and update Jar-in-Jar/version metadata if choosing a different compatible version.
-See the bundled NOTICE for full instructions. The integrity verifier reports altered
-release bytes for QA purposes; it is not a runtime restriction on modified libraries.
+modify, replace, or reverse engineer TerraBlender to debug modifications. An
+interface-compatible modified library can replace its separate nested ZIP entry;
+there is no proprietary signature or encryption check. Update Jar-in-Jar and dependency
+metadata if choosing a different compatible version. See the bundled NOTICE for full
+instructions. The archive verifier identifies the distributed release bytes for QA;
+it is not an installation or runtime restriction on modified libraries.
 
-Photon's author explicitly permits Jar-in-Jar redistribution when the containing mod
-is not sold separately or directly monetized. Commercial redistribution requires the
-author's written permission. This bundle preserves the original Photon binary and
-license. [Official license](https://github.com/Low-Drag-MC/Photon/blob/26.1/LICENSE).
+Photon, LowDragLib2, KilaGraph, Kotlin and Taffy are no longer bundled or required.
+Their copied runtime/source/license resources and the old dedicated-server graphics
+compatibility hook are absent from this package. The replacement particle renderer
+and textures are Wolfism-authored; no former graphics texture is copied or referenced.
 
 The 480 active custom wolf clips and their source attributions are unchanged.
 Twelve unused legacy recordings with undocumented provenance were intentionally
@@ -125,9 +131,9 @@ They are retained only in a private backup outside publication and resource fold
 The current sound registry and dynamic voice lookup do not use them. The release
 verifier rejects their return, missing active files, and unreferenced audio.
 
-This release is prepared for free distribution without monetization under Photon's
-existing Jar-in-Jar grant. Preserve every bundled license and credit. See
-[Publishing notes](PUBLISHING.md) for the source-export and distribution constraints.
+The chosen distribution remains free and without monetization. Preserve the retained
+licenses and credits. The graphics-library removal does not guarantee CurseForge
+approval; see [Publishing notes](PUBLISHING.md) for release and source-export guidance.
 
 TerraBlender resolves from fixed CurseMaven file `7834071`, but a component-metadata
 rule advertises its official `com.github.glitchfiend:TerraBlender-neoforge:26.1-26.1.0.2`
@@ -137,34 +143,20 @@ were compared: only manifest build timestamps differ between those published bin
 Wolfism keeps the original pinned binary unchanged. This mapping is specific to that
 file/release and must be reverified when updating TerraBlender.
 
-## Dedicated-server discovery correction
+## Native effects and compatibility
 
-In Photon 26.1.2.2, common initialization eagerly calls `PhotonRegistries.Client.load()`.
-The reflection discovery of FX-object implementations encounters the client Particle
-base class; timeline discovery encounters client SoundInstance through AudioTrackEditor.
-These classes are absent from the dedicated-server Minecraft distribution. LowDragLib2
-caught the failures and logged startup errors; replacing NeoForge alone cannot make
-those client classes exist.
+The dedicated server sends the same bounded Wolfism effect descriptions; clients
+render them using Wolfism's native particle implementation. The former graphics
+library and its server-discovery workaround are removed. The three common gameplay
+mixins for holiday spawn filtering and temporary block ownership, plus the client
+wolf-surface mixin, remain registered. A fourth common accessor mixin exposes the
+existing GoalSelector admission predicates and flag ownership so manual multi-tick
+casts use their registered goals, original windups, priorities and cancellation.
 
-`PhotonServerRegistryMixin` intercepts `PhotonRegistries.Client.registerStaticInstances`
-before any class discovery, and only for `photon:fx_object` and `photon:timeline_track`.
-`WolfismMixinPlugin` enables it only on the physical dedicated server with exactly
-Photon 26.1.2.2. All other number-function, material, shape, mesh, animation and shared
-registries/codecs remain initialized, as do the required network channels. No logs are
-filtered and no exception reporting is disabled. The physical client receives the
-unmodified original behavior and can create/render the full FX/timeline objects.
-
-This is a bounded Wolfism integration correction, not general server support for
-Photon's client editor or arbitrary server-side FX/timeline deserialization. Wolfism
-sends its own effect descriptions and creates Photon objects on clients. The original
-third-party jars are unchanged. A future Photon version requires fresh verification
-and is intentionally outside the mixin's version gate.
-
-Upstream references inspected on 12 September 2026:
-
-- [Photon source at the exact release commit](https://github.com/Low-Drag-MC/Photon/tree/8ceb79e680ba977f9b38cfa660b9053d073935fa).
-- [LowDragLib2 source at the exact release commit](https://github.com/Low-Drag-MC/LDLib2/tree/3f7fc21e033498b5f03a45ca26f9e254fe3889f9).
-- [NeoForge Jar-in-Jar documentation](https://docs.neoforged.net/toolchain/docs/dependencies/jarinjar/).
+The authored shapes, palettes and admission limits are retained, with new textures
+and Minecraft-native blending. Visual similarity does not mean pixel-identical output.
+A fresh 1.0.0 client/server check is needed before attaching runtime claims to this
+artifact; earlier reports remain evidence for their original builds.
 
 ## Rebuilding
 
@@ -184,10 +176,12 @@ three optional mods to the local development runtime, for example:
 gradlew.bat -PwithWaystones runClient
 ```
 
-The archive verifier checks all six unchanged nested libraries, one copy of every
-required mod, exact version metadata, license/source integrity, required both-side
-dependency declarations, the server-only mixin registration, and exclusion of optional
-Waystones/Balm/Shogi code. It verifies package contents; it is not a runtime restriction
+The archive verifier checks exactly one unchanged nested TerraBlender library, one
+copy of each required mod, exact version metadata, retained license integrity and pinned corresponding-source download metadata,
+both-side dependency declarations and the gameplay/surface mixins. It recursively
+rejects removed graphics libraries, code, resource namespaces and metadata references,
+Windows executables/scripts inside any nested ZIP/JAR, unlisted JARs, and bundled optional Waystones/Balm/Shogi code. Sound-reference,
+retired-audio and own-project license checks remain active. It verifies package contents; it is not a runtime restriction
 on modified libraries.
 
 ## Optional Iris and Sodium pairing

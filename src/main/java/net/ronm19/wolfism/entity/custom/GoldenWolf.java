@@ -1,5 +1,7 @@
 package net.ronm19.wolfism.entity.custom;
 
+import net.ronm19.wolfism.staff.StaffAbility;
+
 import net.ronm19.wolfism.vfx.WolfVfx;
 
 import com.google.common.collect.ImmutableList;
@@ -824,4 +826,44 @@ public final class GoldenWolf extends AbstractWolfismWolf {
                 || ground.is(BlockTags.WOLVES_SPAWNABLE_ON);
         return validGround && isBrightEnoughToSpawn(level, pos);
     }
+    // Staff descriptions are read-only; deferred actions reuse the existing ability lifecycle.
+
+    @Override
+    public java.util.List<StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return java.util.List.of();
+        boolean ready = this.canUseActiveWolfismAbility();
+        LivingEntity owner = this.getOwner();
+        BlockPos resource = this.getBrain().getMemory(ModMemoryModuleTypes.GOLDEN_RESOURCE_POS.get()).orElse(null);
+        boolean digContext = this.canUseResourceAbility() && this.packUtilityLockoutTicks <= 0
+                && !this.isRadiantShareActive() && !this.isBlessingOfWealthActive()
+                && owner instanceof ServerPlayer && owner.distanceToSqr(this) <= OWNER_UTILITY_RADIUS * OWNER_UTILITY_RADIUS
+                && resource != null && level.hasChunkAt(resource) && level.getBlockState(resource).is(ModBlockTags.GOLDEN_VALUABLE)
+                && this.position().distanceToSqr(Vec3.atCenterOf(resource)) <= 12.0D * 12.0D;
+        boolean critical = this.findFamily(FAMILY_SUPPORT_RADIUS).stream()
+                .anyMatch(member -> member.getHealth() <= member.getMaxHealth() * 0.45F);
+        boolean barrierContext = !this.isGoldenBarrierActive() && !this.hasPackActiveGoldenBarrier()
+                && critical && this.countImmediateThreats(FAMILY_SUPPORT_RADIUS) > 0;
+        return java.util.List.of(
+                StaffAbility.attempted("fortune_dig", "Fortune Dig", "Begin the original sensed-resource guidance and owner Haste sequence; this does not create loot.",
+                        this.getBrain().getMemory(ModMemoryModuleTypes.GOLDEN_FORTUNE_DIG_COOLDOWN.get()).orElse(0),
+                        ready && digContext,
+                        "Requires a nearby owner and a still-valid sensed resource within 12 blocks, no combat/emergency, and no active wealth/share state or pack utility lockout.",
+                        () -> {
+                            this.tryFortuneDig(level);
+                            return this.getBrain().getMemory(ModMemoryModuleTypes.GOLDEN_FORTUNE_DIG_COOLDOWN.get()).orElse(0) > 0;
+                        }),
+                StaffAbility.attempted("golden_barrier", "Golden Barrier", "Apply the original family resistance and absorption barrier.",
+                        this.getBrain().getMemory(ModMemoryModuleTypes.GOLDEN_BARRIER_COOLDOWN.get()).orElse(0),
+                        ready && barrierContext,
+                        "Requires nearby family at 45% health or less and an immediate threat, with no active barrier in the pack.",
+                        () -> {
+                            this.tryGoldenBarrier(level);
+                            return this.getBrain().getMemory(ModMemoryModuleTypes.GOLDEN_BARRIER_COOLDOWN.get()).orElse(0) > 0;
+                        }),
+                StaffAbility.passive("radiant_share", "Radiant Share", "This benefit still requires the owner to complete the existing valuable-resource harvest event."),
+                StaffAbility.passive("blessing_of_wealth", "Blessing of Wealth", "The original rare-resource harvest triggers this ultimate; the Staff cannot grant its heal or wealth bonus for free."),
+                StaffAbility.passive("golden_scent", "Golden Scent", "Valuable-resource awareness and breadcrumbs remain automatic exploration behavior."),
+                StaffAbility.passive("prosperity", "Prosperity", "The existing owner luck and shining-presence passives continue automatically."));
+    }
+
 }

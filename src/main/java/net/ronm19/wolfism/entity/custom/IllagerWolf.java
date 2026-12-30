@@ -1,5 +1,7 @@
 package net.ronm19.wolfism.entity.custom;
 
+import net.ronm19.wolfism.staff.StaffAbility;
+
 import net.ronm19.wolfism.vfx.WolfVfx;
 
 import com.google.common.collect.ImmutableList;
@@ -2536,5 +2538,30 @@ public final class IllagerWolf extends AbstractWolfismWolf {
             this.targetId =
                     targetId;
         }
+    }
+
+    // Manual Staff intents share existing state; automatic AI remains active.
+
+    @Override
+    public java.util.List<StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return java.util.List.of();
+        LivingEntity target = getTarget();
+        int hostiles = getBrain().getMemory(ModMemoryModuleTypes.ILLAGER_HOSTILE_COUNT.get()).orElse(0);
+        boolean arrow = target != null && target.level() == level && isValidIllagerThreat(target) && hasLineOfSight(target)
+                && distanceToSqr(target) >= ILLAGER_ARROW_MIN_RANGE * ILLAGER_ARROW_MIN_RANGE
+                && distanceToSqr(target) <= ILLAGER_ARROW_MAX_RANGE * ILLAGER_ARROW_MAX_RANGE;
+        return java.util.List.of(
+            StaffAbility.attempted("illager_arrow", "Illager Arrow", "Charge the existing projectile at the current eligible enemy.",
+                illagerArrowCooldownTicks, illagerArrowChargeTicks <= 0 && rainOfArrowsTicks <= 0 && arrow,
+                "Needs a visible current enemy within arrow range and no active arrow charge or rain.", () -> tryStartIllagerArrow(level, target)),
+            StaffAbility.attempted("dancing_arrows", "Dancing Arrows", "Deploy the existing orbiting arrows in a multi-enemy fight.",
+                dancingArrowsCooldownTicks, dancingArrowsTicks <= 0 && rainOfArrowsTicks <= 0 && hostiles >= 2
+                        && !getNearbyIllagerThreats(level, DANCING_ARROWS_RANGE).isEmpty(),
+                "Needs two observed threats and no active arrow formation.", () -> startDancingArrows(level)),
+            StaffAbility.attempted("rain_of_arrows", "Rain of Arrows", "Unleash the existing ultimate against four valid nearby threats.",
+                rainOfArrowsCooldownTicks, rainOfArrowsTicks <= 0 && dancingArrowsTicks <= 0 && hostiles >= 4
+                        && getNearbyIllagerThreats(level, RAIN_OF_ARROWS_RANGE).size() >= 4,
+                "Needs four valid threats and no active arrow formation.", () -> startRainOfArrows(level)),
+            StaffAbility.passive("illagers_charm", "Illager's Charm", "The existing passive Illager influence remains automatic."));
     }
 }

@@ -1,5 +1,7 @@
 package net.ronm19.wolfism.entity.custom;
 
+import net.ronm19.wolfism.staff.StaffAbility;
+
 import net.ronm19.wolfism.vfx.WolfVfx;
 
 import java.time.LocalDate;
@@ -831,4 +833,39 @@ public final class ValentinesWolf extends AbstractWolfismHolidayWolf {
                 DATA_HEART_ACTIVE,
                 this.bondTicks > 0 || this.ultimateTicks > 0);
     }
+    // Manual Staff requests reuse the normal ability lifecycle; automatic AI remains unchanged.
+
+    @Override
+    public java.util.List<StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return java.util.List.of();
+        boolean ready = this.canUseActiveWolfismAbility() && this.canProvideValentinesSupport() && this.ultimateTicks <= 0;
+        int hostiles = this.getBrain().getMemory(ModMemoryModuleTypes.VALENTINES_HOSTILE_COUNT.get()).orElse(0);
+        int injured = this.getBrain().getMemory(ModMemoryModuleTypes.VALENTINES_INJURED_FAMILY_COUNT.get()).orElse(0);
+        LivingEntity need = this.getBrain().getMemory(ModMemoryModuleTypes.VALENTINES_FAMILY_IN_NEED.get()).orElse(null);
+        LivingEntity target = this.getTarget();
+        boolean bondFamily = this.getValentinesFamily(level, FAMILY_SENSE_RADIUS).stream().anyMatch(member -> member != this);
+        String active = this.ultimateTicks > 0 ? "Heart of the Family is already active. " : "";
+        return java.util.List.of(
+                StaffAbility.action("cupid_mark", "Cupid Mark", "Mark the current hostile combat target with the original Cupid effect.",
+                        this.markCooldown, ready && this.isValentinesThreat(target),
+                        active + "Requires a valid hostile combat target.", () -> this.startCupidMark(level, target)),
+                StaffAbility.action("heart_charm", "Heart Charm", "Use the existing family-safe charm against nearby threats.",
+                        this.charmCooldown, ready && hostiles >= 3,
+                        active + "Requires at least three sensed threats.", () -> this.startHeartCharm(level)),
+                StaffAbility.attempted("bond_of_two", "Bond of Two", "Link the same two recipients chosen by the wolf's normal need ranking.",
+                        this.bondCooldown, ready && injured >= 2 && bondFamily,
+                        active + "Requires two sensed injured family members and a nearby family partner.", () -> {
+                            this.startBondOfTwo(level);
+                            return this.bondCooldown > 0;
+                        }),
+                StaffAbility.action("heart_of_family", "Heart of the Family", "Begin the existing family protection and healing ultimate.",
+                        this.ultimateCooldown, ready && (need != null && need.getHealth() <= need.getMaxHealth() * 0.35F
+                                || hostiles >= 4 && injured >= 2),
+                        active + "Requires critical family, or four sensed threats and two injured family members.",
+                        () -> this.startHeartOfFamily(level)),
+                StaffAbility.passive("loving_presence", "Loving Presence", "The nearby family aura continues automatically with its existing recipient limits."),
+                StaffAbility.passive("critical_family_save", "Critical Family Save", "The ultimate's damage-triggered rescue and recipient cooldown remain automatic."),
+                StaffAbility.passive("holiday_recovery", "Holiday Recovery", "Lethal protection and recovery remain automatic; the Staff cannot start or skip recovery."));
+    }
+
 }

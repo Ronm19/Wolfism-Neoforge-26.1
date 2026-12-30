@@ -38,6 +38,7 @@ public final class ModCreativeModeTabs {
                     .icon(() -> new ItemStack(ModItems.WOLF_STAFF.get()))
                     .displayItems((parameters, output) -> {
                         output.accept(ModItems.WOLF_STAFF.get());
+                        output.accept(ModItems.WOLF_CODEX.get());
                     })
                     .build());
 

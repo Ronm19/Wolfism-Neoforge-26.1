@@ -34,6 +34,7 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.world.phys.AABB;
 import net.ronm19.wolfism.Wolfism;
 import net.ronm19.wolfism.entity.AbstractWolfismWolf;
+import net.ronm19.wolfism.entity.WolfStaffCommandMode;
 import net.ronm19.wolfism.registry.ModEntities;
 import net.ronm19.wolfism.registry.ModMemoryModuleTypes;
 import net.ronm19.wolfism.registry.ModSensorTypes;
@@ -171,29 +172,50 @@ public final class PrimordialWolf extends AbstractWolfismWolf {
         super.customServerAiStep(level);
         tickTimers();
 
-        if (this.isBaby()) {
+        if (!this.canUseActiveWolfismAbility()) {
             clearAdultState();
             return;
         }
 
-        refreshPrimalStateAttributes();
-
-        if (this.isOrderedToSit() || this.isInSittingPose()) return;
-
         LivingEntity priority = resolveCommittedThreat(getPriorityThreat());
+        // A player focus order can deliberately target non-hostile entities.
+        // Do not replace it with a Brain target, or classify it as idle.
+        LivingEntity current = this.getTarget();
+        if (this.hasWolfStaffCommand() && this.getWolfStaffCommandMode() == WolfStaffCommandMode.ATTACK
+                && current != null && current.isAlive() && this.canAttack(current)) {
+            priority = current;
+        }
+
         if (isPotentialPrimordialThreat(priority)) {
             adoptPriorityThreat(priority);
+        }
+        // Navigation and pack commands must use an admitted combat target, not
+        // the much broader awareness/Brain candidate.
+        current = this.getTarget();
+        if (isPotentialPrimordialThreat(current)) {
+            priority = current;
             sharePackInstinct(level, priority, this.firstPackTicks > 0);
-
-            // "Careful" must mean deliberate, not hesitant. Once a threat is chosen,
-            // keep pressure on it instead of waiting for another sensor/goal refresh.
             if (this.primalStateTicks > 0) {
                 pursuePrimalTarget(priority);
             } else if (this.distanceToSqr(priority) > 2.6D * 2.6D) {
                 this.getNavigation().moveTo(priority, NORMAL_PURSUIT_SPEED);
                 this.setSprinting(true);
             }
+        } else {
+            priority = null;
+            // Explicit player focus still uses normal melee; do not erase it.
+            if (current == null || !this.hasWolfStaffCommand()
+                    || this.getWolfStaffCommandMode() != WolfStaffCommandMode.ATTACK) {
+                boolean hadCombat = current != null || committedTarget != null
+                        || primalStateTicks > 0 || firstPackTicks > 0 || this.isAngry();
+                if (hadCombat) {
+                    this.stopBeingAngry();
+                    this.getNavigation().stop();
+                }
+                clearAdultState();
+            }
         }
+        refreshPrimalStateAttributes();
 
         int interval = this.primalStateTicks > 0
                 ? PRIMAL_DECISION_INTERVAL
@@ -231,6 +253,12 @@ public final class PrimordialWolf extends AbstractWolfismWolf {
         committedTarget = null;
         targetCommitmentTicks = 0;
         this.setTarget(null);
+        this.setSprinting(false);
+        this.getBrain().eraseMemory(ModMemoryModuleTypes.PRIMORDIAL_SHARED_THREAT.get());
+        this.getBrain().eraseMemory(ModMemoryModuleTypes.PRIMORDIAL_PRIORITY_THREAT.get());
+        this.getBrain().eraseMemory(ModMemoryModuleTypes.PRIMORDIAL_FAMILY_ATTACKER.get());
+        this.getBrain().setMemory(ModMemoryModuleTypes.PRIMORDIAL_PRIMAL_STATE_ACTIVE.get(), false);
+        this.getBrain().setMemory(ModMemoryModuleTypes.PRIMORDIAL_FIRST_PACK_ACTIVE.get(), false);
     }
 
     // ------------------------------------------------------------------
@@ -251,15 +279,19 @@ public final class PrimordialWolf extends AbstractWolfismWolf {
         if (candidate == null
                 || !candidate.isAlive()
                 || candidate == this
+                || candidate.level() != this.level()
+                || this.distanceToSqr(candidate) > this.getCurrentAwarenessRadius() * this.getCurrentAwarenessRadius()
                 || candidate instanceof Creeper
                 || this.isPrimordialFamilyMember(candidate)
                 || !super.canAttack(candidate)) {
             return false;
         }
+        // Current-target membership is not proof of hostility. A stale target
+        // must not keep refreshing its own commitment forever.
         return candidate instanceof Enemy
-                || candidate == this.getTarget()
                 || this.isTargetingPrimordialFamily(candidate)
-                || candidate == this.getLastHurtByMob();
+                || candidate == this.getLastHurtByMob()
+                    && this.tickCount - this.getLastHurtByMobTimestamp() <= 100;
     }
 
     public double scorePrimordialThreat(LivingEntity candidate) {
@@ -329,6 +361,7 @@ public final class PrimordialWolf extends AbstractWolfismWolf {
 
         if (maySwitch) {
             if (current != priority) this.setTarget(priority);
+            if (this.getTarget() != priority) return;
             if (committedTarget != priority || familyEmergency) {
                 committedTarget = priority;
                 targetCommitmentTicks = TARGET_COMMITMENT_TICKS;
@@ -374,6 +407,8 @@ public final class PrimordialWolf extends AbstractWolfismWolf {
 
         for (Wolf wolf : findOperationalPackWolves(level, PACK_RADIUS)) {
             if (wolf.isBaby() || wolf.isOrderedToSit() || wolf.isInSittingPose() || !wolf.canAttack(priority)) continue;
+            if (wolf instanceof AbstractWolfismWolf companion
+                    && !companion.acceptsAutonomousWolfismCombatOrders()) continue;
 
             LivingEntity current = wolf.getTarget();
             boolean mayRedirect = firstPackAuthority
@@ -390,6 +425,7 @@ public final class PrimordialWolf extends AbstractWolfismWolf {
             }
 
             wolf.setTarget(priority);
+            if (wolf.getTarget() != priority) continue;
 
             // Shared instinct is supposed to remove hesitation, not spread it.
             // During a family emergency / First Pack rally, give an immediate
@@ -422,6 +458,7 @@ public final class PrimordialWolf extends AbstractWolfismWolf {
         if (attacker != null) {
             this.beginFamilyDefense(attacker, endangered);
             this.setTarget(attacker);
+            if (this.getTarget() != attacker) return false;
             committedTarget = attacker;
             targetCommitmentTicks = TARGET_COMMITMENT_TICKS;
             sharePackInstinct(level, attacker, true);
@@ -437,7 +474,6 @@ public final class PrimordialWolf extends AbstractWolfismWolf {
         // Vulnerable but not actively attacked: close the gap and stabilize pack geometry.
         if (this.distanceToSqr(endangered) > 6.0D * 6.0D) {
             this.getNavigation().moveTo(endangered, 1.25D);
-            this.setSprinting(true);
             return true;
         }
         return false;
@@ -448,7 +484,8 @@ public final class PrimordialWolf extends AbstractWolfismWolf {
     // ------------------------------------------------------------------
 
     private boolean tryPrimalState(ServerLevel level, LivingEntity priority) {
-        if (primalStateTicks > 0 || primalStateCooldownTicks > 0 || !isPotentialPrimordialThreat(priority)) return false;
+        if (primalStateTicks > 0 || primalStateCooldownTicks > 0 || !this.canUseActiveWolfismAbility()
+                || !isPotentialPrimordialThreat(priority) || this.getTarget() != priority) return false;
 
         int hostileCount = this.getBrain()
                 .getMemory(ModMemoryModuleTypes.PRIMORDIAL_HOSTILE_COUNT.get())
@@ -527,7 +564,9 @@ public final class PrimordialWolf extends AbstractWolfismWolf {
     // ------------------------------------------------------------------
 
     private boolean tryCallOfTheFirstPack(ServerLevel level, LivingEntity priority) {
-        if (firstPackTicks > 0 || firstPackCooldownTicks > 0 || !this.isTame()) return false;
+        if (firstPackTicks > 0 || firstPackCooldownTicks > 0 || !this.isTame()
+                || !this.canUseActiveWolfismAbility() || !isPotentialPrimordialThreat(priority)
+                || this.getTarget() != priority) return false;
 
         int hostileCount = this.getBrain().getMemory(ModMemoryModuleTypes.PRIMORDIAL_HOSTILE_COUNT.get()).orElse(0);
         int packCount = this.getBrain().getMemory(ModMemoryModuleTypes.PRIMORDIAL_PACK_COUNT.get()).orElse(1);
@@ -585,9 +624,12 @@ public final class PrimordialWolf extends AbstractWolfismWolf {
     private void rallyFirstPack(ServerLevel level, LivingEntity priority) {
         for (Wolf wolf : findOperationalPackWolves(level, FIRST_PACK_RADIUS)) {
             if (wolf.isBaby() || wolf.isOrderedToSit() || wolf.isInSittingPose()) continue;
+            if (wolf instanceof AbstractWolfismWolf companion
+                    && !companion.acceptsAutonomousWolfismCombatOrders()) continue;
 
             if (priority != null && wolf.canAttack(priority)) {
                 wolf.setTarget(priority);
+                if (wolf.getTarget() != priority) continue;
                 if (wolf.distanceToSqr(priority) > 2.4D * 2.4D) {
                     wolf.getNavigation().moveTo(priority, FIRST_PACK_RALLY_SPEED);
                     wolf.setSprinting(true);
@@ -702,4 +744,29 @@ public final class PrimordialWolf extends AbstractWolfismWolf {
         return true;
     }
 
+
+    /** Manual menu activation shares existing cooldowns and eligibility; automatic AI is unchanged. */
+    @Override
+    public java.util.List<net.ronm19.wolfism.staff.StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return super.wolfStaffAbilities();
+        LivingEntity priority = this.resolveCommittedThreat(this.getPriorityThreat());
+        int hostiles = this.getBrain().getMemory(ModMemoryModuleTypes.PRIMORDIAL_HOSTILE_COUNT.get()).orElse(0);
+        int pack = this.getBrain().getMemory(ModMemoryModuleTypes.PRIMORDIAL_PACK_COUNT.get()).orElse(1);
+        boolean outnumbered = this.getBrain().getMemory(ModMemoryModuleTypes.PRIMORDIAL_PACK_OUTNUMBERED.get()).orElse(false);
+        boolean familyDanger = this.getBrain().hasMemoryValue(ModMemoryModuleTypes.PRIMORDIAL_FAMILY_IN_DANGER.get());
+        boolean valid = this.isPotentialPrimordialThreat(priority) && this.getTarget() == priority;
+        boolean hard = valid && priority.getMaxHealth() >= 36.0F;
+        boolean fast = valid && priority.getAttributeValue(Attributes.MOVEMENT_SPEED) >= .30D;
+        boolean primal = valid && this.primalStateTicks <= 0 && (familyDanger || outnumbered || hostiles >= 3 || hard || fast);
+        boolean rally = valid && this.firstPackTicks <= 0 && pack >= 2
+                && (familyDanger || outnumbered || hostiles >= 3 || valid && priority.getMaxHealth() >= 50.0F);
+        return java.util.List.of(
+                net.ronm19.wolfism.staff.StaffAbility.attempted("primal_state", "Primal State", "Use the existing physical combat instinct state.",
+                        this.primalStateCooldownTicks, primal, "Needs a real priority threat and family danger, outnumbering, several hostiles or a hard/fast opponent.",
+                        () -> this.tryPrimalState(level, priority)),
+                net.ronm19.wolfism.staff.StaffAbility.attempted("first_pack", "Call of the First Pack", "Use the existing ancestral pack rally.",
+                        this.firstPackCooldownTicks, rally, "Needs at least two pack members and a serious pack battle, with no active First Pack.",
+                        () -> this.tryCallOfTheFirstPack(level, priority)),
+                net.ronm19.wolfism.staff.StaffAbility.passive("survival_instinct", "Survival Instinct", "Threat commitment, physical pursuit and emergency family interception remain automatic."));
+    }
 }

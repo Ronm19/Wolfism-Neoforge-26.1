@@ -1,5 +1,7 @@
 package net.ronm19.wolfism.entity.custom;
 
+import net.ronm19.wolfism.staff.StaffAbility;
+
 import net.ronm19.wolfism.vfx.WolfVfx;
 
 import com.google.common.collect.ImmutableList;
@@ -848,4 +850,45 @@ public final class CherryWolf extends AbstractWolfismWolf {
         return level.getBlockState(pos.below()).is(BlockTags.WOLVES_SPAWNABLE_ON)
                 && isBrightEnoughToSpawn(level, pos);
     }
+    // Staff descriptions are read-only; deferred actions reuse the existing ability lifecycle.
+
+    @Override
+    public java.util.List<StaffAbility> wolfStaffAbilities() {
+        if (!(this.level() instanceof ServerLevel level)) return java.util.List.of();
+        boolean ready = this.canUseActiveWolfismAbility() && this.canUseActiveCherryAbility() && this.abilityLockoutTicks <= 0;
+        LivingEntity primary = this.getPrimaryCherryTarget();
+        boolean petalPatient = this.findFamily(PETAL_AID_RADIUS).stream()
+                .anyMatch(member -> member.getHealth() <= member.getMaxHealth() * 0.72F);
+        int burstThreats = this.findCherryThreats(this.position(), CHERRY_BURST_RADIUS, primary).size();
+        java.util.List<LivingEntity> sanctuaryFamily = this.findFamily(SAKURA_SANCTUARY_RADIUS);
+        java.util.List<LivingEntity> injured = sanctuaryFamily.stream()
+                .filter(member -> member.getHealth() < member.getMaxHealth() * 0.65F).toList();
+        int sanctuaryThreats = this.findCherryThreats(this.position(), SAKURA_SANCTUARY_RADIUS, primary).size();
+        boolean sanctuaryContext = injured.stream().anyMatch(member -> member.getHealth() <= member.getMaxHealth() * 0.30F)
+                && sanctuaryThreats >= 1 || injured.size() >= 2 && sanctuaryThreats >= 2
+                || sanctuaryThreats >= 4 && !sanctuaryFamily.isEmpty();
+        return java.util.List.of(
+                StaffAbility.attempted("petal_aid", "Petal Aid", "Begin the existing family healing stance and shared pack cooldown.",
+                        this.getBrain().getMemory(ModMemoryModuleTypes.CHERRY_PETAL_AID_COOLDOWN.get()).orElse(0),
+                        ready && !this.hasPackActivePetalAid() && petalPatient,
+                        "Requires nearby family at 72% health or less, no pack Petal Aid, and no active stance or pack lockout.",
+                        () -> this.tryStartPetalAid(level)),
+                StaffAbility.attempted("cherry_blossom_burst", "Cherry Blossom Burst", "Use the original threat burst and family speed pulse.",
+                        this.getBrain().getMemory(ModMemoryModuleTypes.CHERRY_BURST_COOLDOWN.get()).orElse(0),
+                        ready && (burstThreats >= 2 || this.hasFamilyDefenseEmergency() && burstThreats > 0),
+                        "Requires two nearby threats, or a family-defense emergency with a threat; no active stance or pack lockout.",
+                        () -> this.tryCherryBlossomBurst(level)),
+                StaffAbility.attempted("blooming_path", "Blooming Path", "Start the original moving family-speed trail while regrouping.",
+                        this.getBrain().getMemory(ModMemoryModuleTypes.CHERRY_BLOOMING_PATH_COOLDOWN.get()).orElse(0),
+                        ready && !this.hasPackActiveBloomingPath() && this.shouldStartBloomingPath(),
+                        "Requires the original owner/packmate regrouping distance, no pack Blooming Path, and no active stance or pack lockout.",
+                        () -> this.tryStartBloomingPath(level)),
+                StaffAbility.attempted("sakura_sanctuary", "Sakura Sanctuary", "Create the original sanctuary at the most injured family member, retaining shared pack limits.",
+                        this.getBrain().getMemory(ModMemoryModuleTypes.CHERRY_SANCTUARY_COOLDOWN.get()).orElse(0),
+                        ready && !this.hasPackActiveSanctuary() && sanctuaryContext,
+                        "Requires critical family with a threat, two injured family with two threats, or four threats and family; no current stance or pack Sanctuary.",
+                        () -> this.tryStartSakuraSanctuary(level)),
+                StaffAbility.passive("blossom_scent", "Blossom Scent", "Flora sensing and exploration cues remain automatic."));
+    }
+
 }
