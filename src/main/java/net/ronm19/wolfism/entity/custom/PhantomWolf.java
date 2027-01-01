@@ -380,6 +380,14 @@ public final class PhantomWolf extends AbstractWolfismWolf {
             --this.abilityLockoutTicks;
         }
 
+        if (this.controlsStaffTerritoryMovement()) {
+            Vec3 point = this.staffTerritoryDestination();
+            if (point != null) this.setFlightMoveTarget(point.add(0, 1.0D, 0));
+            else {
+                this.clearFlightMoveTarget();
+                this.setDeltaMovement(this.getDeltaMovement().scale(0.6D));
+            }
+        }
         if (this.postCombatReturnTicks > 0 && this.getTarget() == null) {
             --this.postCombatReturnTicks;
         } else if (this.getTarget() != null) {
@@ -1416,6 +1424,12 @@ public final class PhantomWolf extends AbstractWolfismWolf {
         }
     }
 
+    @Override
+    protected boolean moveToStaffTerritoryWaypoint(Vec3 point, double speed) {
+        this.setFlightMoveTarget(point.add(0, 1.0D, 0));
+        return true;
+    }
+
     private void setFlightMoveTarget(Vec3 target) {
         this.moveTargetPoint = target;
         this.hasFlightMoveTarget = true;
@@ -2390,7 +2404,7 @@ public final class PhantomWolf extends AbstractWolfismWolf {
 
         @Override
         public boolean canUse() {
-            if (PhantomWolf.this.postCombatReturnTicks <= 0
+            if (PhantomWolf.this.hasStaffTerritoryOrder() || PhantomWolf.this.postCombatReturnTicks <= 0
                     || PhantomWolf.this.getTarget() != null
                     || !PhantomWolf.this.isTame()
                     || PhantomWolf.this.isOrderedToSit()) {
@@ -2410,6 +2424,7 @@ public final class PhantomWolf extends AbstractWolfismWolf {
         public boolean canContinueToUse() {
             return this.owner != null
                     && this.owner.isAlive()
+                    && !PhantomWolf.this.hasStaffTerritoryOrder()
                     && PhantomWolf.this.postCombatReturnTicks > 0
                     && PhantomWolf.this.getTarget() == null
                     && !PhantomWolf.this.isOrderedToSit();
@@ -2465,6 +2480,7 @@ public final class PhantomWolf extends AbstractWolfismWolf {
         @Override
         public boolean canUse() {
             if (!PhantomWolf.this.isTame()
+                    || PhantomWolf.this.hasStaffTerritoryOrder()
                     || PhantomWolf.this.isOrderedToSit()
                     || PhantomWolf.this.getTarget() != null) {
                 return false;
@@ -2489,6 +2505,7 @@ public final class PhantomWolf extends AbstractWolfismWolf {
                     && this.owner.isAlive()
                     && !PhantomWolf.this.isOrderedToSit()
                     && PhantomWolf.this.getTarget() == null
+                    && !PhantomWolf.this.hasStaffTerritoryOrder()
                     && PhantomWolf.this.distanceToSqr(this.owner) > OWNER_FOLLOW_STOP_DISTANCE_SQR;
         }
 
@@ -2531,6 +2548,7 @@ public final class PhantomWolf extends AbstractWolfismWolf {
         @Override
         public boolean canUse() {
             return !PhantomWolf.this.isOrderedToSit()
+                    && !PhantomWolf.this.controlsStaffTerritoryMovement()
                     && !PhantomWolf.this.foodLureActive
                     && (PhantomWolf.this.getTarget() == null
                     || PhantomWolf.this.attackPhase == AttackPhase.CIRCLE);

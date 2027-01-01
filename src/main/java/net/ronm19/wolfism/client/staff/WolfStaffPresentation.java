@@ -135,6 +135,8 @@ public final class WolfStaffPresentation {
         return Component.translatable("screen.wolfism.codex.ability." + (ability.automatic() ? "automatic" : "manual"));
     }
     public static Component feedback(Component source) {
+        if (source.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents t
+                && t.getKey().startsWith("screen.wolfism.staff.home.")) return source;
         String value = source.getString().toLowerCase(Locale.ROOT);
         if (value.isBlank()) return Component.empty();
         if (value.contains("wolf staff:")) {

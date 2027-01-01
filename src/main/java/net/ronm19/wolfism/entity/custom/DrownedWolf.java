@@ -222,6 +222,13 @@ public final class DrownedWolf extends AbstractWolfismWaterAnimal {
             return;
         }
 
+        if (this.hasStaffTerritoryOrder()) {
+            this.underwaterPatrolTarget = null;
+            Vec3 point = this.staffTerritoryDestination();
+            if (point == null) this.stopWaterAwareMovement();
+            return;
+        }
+
         // 2) Tamed Drowned Wolf follows her owner in real XYZ space.
         LivingEntity owner = this.getOwner();
         if (this.isTame() && owner != null && owner.isAlive()) {

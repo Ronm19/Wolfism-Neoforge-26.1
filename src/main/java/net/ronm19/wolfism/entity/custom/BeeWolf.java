@@ -274,6 +274,14 @@ public final class BeeWolf extends AbstractWolfismWolf implements FlyingAnimal {
                 owner.getZ() + dz * OWNER_LANDING_OFFSET);
     }
 
+    @Override
+    protected boolean moveToStaffTerritoryWaypoint(Vec3 point, double speed) {
+        if (!this.isCatchUpFlying() && this.groundNavigation.moveTo(point.x, point.y, point.z, speed)) return true;
+        if (this.isBaby()) return false;
+        this.enterCatchUpFlight();
+        return this.flyingNavigation.moveTo(point.x, point.y + 0.5D, point.z, speed);
+    }
+
     private void steerBeeFlight(Vec3 target, double speed) {
         // BeePollinateGoal steers hovering flight with FlyingMoveControl's
         // wanted position. We use the same Bee mechanism, but with a stable
@@ -295,6 +303,7 @@ public final class BeeWolf extends AbstractWolfismWolf implements FlyingAnimal {
         @Override
         public boolean canUse() {
             return BeeWolf.this.hasActivePollinationSequence()
+                    && !BeeWolf.this.controlsStaffTerritoryMovement()
                     && !BeeWolf.this.isBaby()
                     && !BeeWolf.this.isPassenger()
                     && !BeeWolf.this.isOrderedToSit()
@@ -408,6 +417,7 @@ public final class BeeWolf extends AbstractWolfismWolf implements FlyingAnimal {
         @Override
         public boolean canUse() {
             if (!BeeWolf.this.isTame()
+                    || BeeWolf.this.hasStaffTerritoryOrder()
                     || BeeWolf.this.isOrderedToSit()
                     || BeeWolf.this.isInSittingPose()
                     || BeeWolf.this.isPassenger()
@@ -430,6 +440,7 @@ public final class BeeWolf extends AbstractWolfismWolf implements FlyingAnimal {
         @Override
         public boolean canContinueToUse() {
             if (this.owner == null
+                    || BeeWolf.this.hasStaffTerritoryOrder()
                     || !this.owner.isAlive()
                     || !BeeWolf.this.isTame()
                     || BeeWolf.this.isOrderedToSit()
@@ -504,6 +515,7 @@ public final class BeeWolf extends AbstractWolfismWolf implements FlyingAnimal {
         @Override
         public boolean canUse() {
             if (!BeeWolf.this.isTame()
+                    || BeeWolf.this.hasStaffTerritoryOrder()
                     || BeeWolf.this.isCatchUpFlying()
                     || BeeWolf.this.isOrderedToSit()
                     || BeeWolf.this.isInSittingPose()
@@ -528,6 +540,7 @@ public final class BeeWolf extends AbstractWolfismWolf implements FlyingAnimal {
         @Override
         public boolean canContinueToUse() {
             if (this.owner == null
+                    || BeeWolf.this.hasStaffTerritoryOrder()
                     || !this.owner.isAlive()
                     || BeeWolf.this.isCatchUpFlying()
                     || BeeWolf.this.isOrderedToSit()
@@ -735,14 +748,17 @@ public final class BeeWolf extends AbstractWolfismWolf implements FlyingAnimal {
             }
         }
 
+        if (this.controlsStaffTerritoryMovement() && this.isCatchUpFlying()) {
+            Vec3 point = this.staffTerritoryDestination();
+            if (point == null) this.leaveCatchUpFlight();
+        }
         if (this.isCatchUpFlying()
                 && (this.isPassenger()
                 || (!this.isDefensiveProtocolActive()
                     && (!this.isTame()
                         || this.isOrderedToSit()
                         || this.isInSittingPose()
-                        || this.getOwner() == null
-                        || !this.getOwner().isAlive()
+                        || !this.hasStaffTerritoryOrder() && (this.getOwner() == null || !this.getOwner().isAlive())
                         || this.getTarget() != null)))) {
             this.leaveCatchUpFlight();
         }

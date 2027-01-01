@@ -172,6 +172,7 @@ public final class AstralHomeGuideGoal
 
     private boolean refreshState() {
         if (this.wolf.isBaby()
+                || this.wolf.hasStaffTerritoryOrder()
                 || !this.wolf.isTame()
                 || this.wolf.isOrderedToSit()
                 || this.wolf.level().isBrightOutside()

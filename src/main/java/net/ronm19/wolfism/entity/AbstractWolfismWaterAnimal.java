@@ -224,6 +224,18 @@ public abstract class AbstractWolfismWaterAnimal extends AbstractWolfismWolf {
         this.setSpeed(0.0F);
     }
 
+    @Override
+    protected boolean moveToStaffTerritoryWaypoint(Vec3 point, double speed) {
+        if (this.isInWater() && this.level().getFluidState(BlockPos.containing(point)).is(FluidTags.WATER)) {
+            this.useWaterNavigation();
+            this.aquaticMoveRequestExpiryTick = this.tickCount + 20;
+            return this.waterNavigation.moveTo(point.x, point.y, point.z, speed);
+        }
+        this.useGroundNavigation();
+        this.aquaticMoveRequestExpiryTick = Integer.MIN_VALUE;
+        return this.groundNavigation.moveTo(point.x, point.y, point.z, speed);
+    }
+
     protected boolean usesSharedUnderwaterOwnerFollowing() {
         return true;
     }
@@ -232,6 +244,7 @@ public abstract class AbstractWolfismWaterAnimal extends AbstractWolfismWolf {
     public final boolean shouldPrioritizeAquaticOwnerFollowing() {
         LivingEntity owner = this.getOwner();
         return this.isTame()
+                && !this.hasStaffTerritoryOrder()
                 && owner != null
                 && owner.isAlive()
                 && owner.level() == this.level()
@@ -266,6 +279,7 @@ public abstract class AbstractWolfismWaterAnimal extends AbstractWolfismWolf {
 
     private void tickSharedUnderwaterOwnerFollowing() {
         if (!this.isInWater()
+                || this.hasStaffTerritoryOrder()
                 || !this.isTame()
                 || this.isPassenger()) {
             this.ownerRepathCooldown = 0;

@@ -186,7 +186,10 @@ public final class WolfStaffScreen extends Screen {
         if (packTab != null) { packTab.active = detailsTab; ordersTab.active = !detailsTab; }
         for (Button button : commands) button.active = readyToCommand();
         for (AbilityEntry card : cards) card.refresh();
-        for (DetailEntry entry : details.children()) if (entry instanceof TargetEntry target) target.refresh();
+        for (DetailEntry entry : details.children()) {
+            if (entry instanceof TargetEntry target) target.refresh();
+            if (entry instanceof CommandsEntry order) order.refresh();
+        }
     }
 
     private void updateRoster(boolean resetScroll) {
@@ -228,8 +231,8 @@ public final class WolfStaffScreen extends Screen {
             if (getFocused() == details) clearFocus();
             details.setFocused(null);
             details.clearEntries(); cards.clear(); commands.clear();
-            details.append(new SummaryEntry(), 50);
-            details.append(new CommandsEntry(), detailWidth >= 360 ? 26 : 49);
+            details.append(new SummaryEntry(), 62);
+            details.append(new CommandsEntry(), ((9 + commandColumns() - 1) / commandColumns()) * 23 + 3);
             details.append(new TargetEntry(), 46);
             if (snapshot.selectedWolf() != null) {
                 details.append(new SectionEntry(tr("abilities")), 20);
@@ -392,6 +395,7 @@ public final class WolfStaffScreen extends Screen {
                 clipped(g, tr("all.count", snapshot.totalWolves()), x, y, w, GOLD);
                 clipped(g, tr("scope.short"), x, y + 13, w, MUTED);
                 clipped(g, tr("all.help"), x, y + 27, w, MUTED);
+                clipped(g, tr("home.pack_ready", snapshot.homeReadyCount(), snapshot.totalWolves()), x, y + 41, w, MUTED);
             } else if (wolf == null) {
                 clipped(g, tr("unavailable"), x, y, w, GOLD);
                 clipped(g, tr("unavailable.help"), x, y + 14, w, MUTED);
@@ -401,13 +405,16 @@ public final class WolfStaffScreen extends Screen {
                 int barWidth = Math.min(64, Math.max(24, w / 3));
                 healthBar(g, wolf, x, y + 33, barWidth, 5);
                 clipped(g, tr("health", number(wolf.health()), number(wolf.maxHealth())), x + barWidth + 7, y + 30, w - barWidth - 7, TEXT);
+                clipped(g, tr(wolf.homeHere() ? "home.ready" : "home.not_ready"), x, y + 45, w, MUTED);
                 if (hovered) g.setTooltipForNextFrame(describe(wolf), mx, my);
             }
         }
     }
 
+    private int commandColumns() { return detailWidth >= 360 ? 4 : detailWidth >= 270 ? 3 : 2; }
+
     private final class CommandsEntry extends DetailEntry {
-        private final String[] ids = {"follow", "sit", "guard", "attack", "recall"};
+        private final String[] ids = {"follow", "sit", "guard", "attack", "recall", "set_home", "return_home", "wander", "patrol"};
         CommandsEntry() {
             for (String id : ids) {
                 Button b = button(tr("command." + id), 0, 0, 60, ignored -> command(id));
@@ -416,11 +423,22 @@ public final class WolfStaffScreen extends Screen {
             }
         }
         @Override void layoutButtons() {
-            int columns = detailWidth >= 360 ? 5 : 3;
+            int columns = commandColumns();
             int w = Math.max(20, (getContentWidth() - (columns - 1) * 4 - 4) / columns);
             for (int i = 0; i < buttons.size(); i++) {
                 buttons.get(i).setWidth(w);
                 buttons.get(i).setPosition(getContentX() + 2 + (i % columns) * (w + 4), getContentY() + (i / columns) * 23);
+            }
+        }
+        void refresh() {
+            boolean home = snapshot.selectedWolf() == null ? snapshot.homeReadyCount() > 0
+                    : snapshot.selectedDetails() != null && snapshot.selectedDetails().homeHere();
+            for (int i = 0; i < ids.length; i++) {
+                String id = ids[i];
+                boolean requiresHome = id.equals("return_home") || id.equals("patrol");
+                Button b = buttons.get(i);
+                b.active = readyToCommand() && (!requiresHome || home);
+                b.setTooltip(Tooltip.create(tr(requiresHome && !home ? "home.required" : "command." + id + ".help")));
             }
         }
         @Override public void extractContent(GuiGraphicsExtractor g, int mx, int my, boolean hovered, float a) { drawButtons(g, mx, my, a); }

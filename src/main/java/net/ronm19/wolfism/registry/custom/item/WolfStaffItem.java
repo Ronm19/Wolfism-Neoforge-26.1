@@ -303,15 +303,38 @@ public final class WolfStaffItem extends Item {
             recallWolves(level, player, stack, wolves);
             return new MenuCommandResult(wolves.size(), Component.translatable("message.wolfism.wolf_staff.recall", wolves.size()));
         }
+        if (command.equals("set_home")) {
+            int count = 0;
+            for (AbstractWolfismWolf wolf : wolves)
+                if (wolf.setStaffHome(level, player.blockPosition())) count++;
+            if (count == 0) return new MenuCommandResult(0, Component.translatable("screen.wolfism.staff.home.set_failed"));
+            return new MenuCommandResult(count, Component.translatable("screen.wolfism.staff.home.set_feedback", count,
+                    player.blockPosition().getX(), player.blockPosition().getY(), player.blockPosition().getZ()));
+        }
         WolfStaffCommandMode mode = switch (command) {
             case "follow" -> WolfStaffCommandMode.FOLLOW;
             case "sit" -> WolfStaffCommandMode.SIT;
             case "guard" -> WolfStaffCommandMode.GUARD;
             case "attack" -> WolfStaffCommandMode.ATTACK;
+            case "return_home" -> WolfStaffCommandMode.RETURN_HOME;
+            case "wander" -> WolfStaffCommandMode.WANDER;
+            case "patrol" -> WolfStaffCommandMode.PATROL;
             default -> null;
         };
         if (mode == null) return new MenuCommandResult(0, Component.literal("Unknown Staff command."));
-        for (AbstractWolfismWolf wolf : wolves) wolf.applyWolfStaffCommand(mode);
+        int count = 0;
+        boolean requiresHome = mode == WolfStaffCommandMode.RETURN_HOME || mode == WolfStaffCommandMode.PATROL;
+        for (AbstractWolfismWolf wolf : wolves) {
+            if (requiresHome && !wolf.hasStaffHomeHere()) continue;
+            if (wolf.isNoAi() && (requiresHome || mode == WolfStaffCommandMode.WANDER)) continue;
+            wolf.applyWolfStaffCommand(mode);
+            count++;
+        }
+        if (requiresHome || mode == WolfStaffCommandMode.WANDER) {
+            if (count > 0) { setMode(stack, mode); playCommandFeedback(level, player, mode); }
+            return new MenuCommandResult(count, Component.translatable("screen.wolfism.staff.home.order_feedback",
+                    Component.translatable("screen.wolfism.staff.command." + command), count, wolves.size() - count));
+        }
         setMode(stack, mode);
         playCommandFeedback(level, player, mode);
         return new MenuCommandResult(wolves.size(), Component.translatable("message.wolfism.wolf_staff.mode",
@@ -348,7 +371,7 @@ public final class WolfStaffItem extends Item {
     }
 
     private static void ensureModeModel(ItemStack stack) {
-        Identifier expected = modelId(getMode(stack).serializedName());
+        Identifier expected = modelId(modelSuffix(getMode(stack)));
         Identifier current = stack.get(DataComponents.ITEM_MODEL);
         if (!expected.equals(current)) {
             stack.set(DataComponents.ITEM_MODEL, expected);
@@ -356,7 +379,15 @@ public final class WolfStaffItem extends Item {
     }
 
     private static void applyModeModel(ItemStack stack, WolfStaffCommandMode mode) {
-        stack.set(DataComponents.ITEM_MODEL, modelId(mode.serializedName()));
+        stack.set(DataComponents.ITEM_MODEL, modelId(modelSuffix(mode)));
+    }
+
+    private static String modelSuffix(WolfStaffCommandMode mode) {
+        return switch (mode) {
+            case RETURN_HOME, WANDER -> "follow";
+            case PATROL -> "guard";
+            default -> mode.serializedName();
+        };
     }
 
     private static Identifier modelId(String suffix) {
@@ -369,6 +400,8 @@ public final class WolfStaffItem extends Item {
             case SIT -> 0.85F;
             case GUARD -> 1.05F;
             case ATTACK -> 0.65F;
+            case RETURN_HOME, WANDER -> 1.15F;
+            case PATROL -> 1.05F;
         };
 
         level.playSound(

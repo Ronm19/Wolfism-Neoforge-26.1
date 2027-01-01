@@ -38,14 +38,14 @@ import org.jspecify.annotations.Nullable;
 @EventBusSubscriber(modid = Wolfism.MOD_ID)
 public final class StaffMenuServer {
     private static final int SESSION_IDLE_TICKS = 20 * 120;
-    private static final Set<String> COMMANDS = Set.of("follow", "sit", "guard", "attack", "recall", "focus");
+    private static final Set<String> COMMANDS = Set.of("follow", "sit", "guard", "attack", "recall", "focus", "set_home", "return_home", "wander", "patrol");
     private static final Map<UUID, Session> SESSIONS = new HashMap<>();
     private StaffMenuServer() {}
 
     @SubscribeEvent
     public static void register(RegisterPayloadHandlersEvent event) {
         // PayloadRegistrar uses MAIN handlers by default. Client handlers remain in client/staff.
-        event.registrar("staff1")
+        event.registrar("staff2")
                 .playToServer(StaffMenuAction.TYPE, StaffMenuAction.STREAM_CODEC, StaffMenuServer::handle)
                 .playToClient(StaffMenuSnapshot.TYPE, StaffMenuSnapshot.STREAM_CODEC);
     }
@@ -131,7 +131,7 @@ public final class StaffMenuServer {
             StaffMenuSnapshot old = session.lastSnapshot;
             StaffMenuSnapshot cached = new StaffMenuSnapshot(false, session.token, session.dimension,
                     ++session.revision, request.requestId(), old.page(), old.totalWolves(), old.selectedWolf(),
-                    old.wolves(), old.selectedDetails(), old.abilities(), old.focusAvailable(), old.aimedTargetName(), Component.empty());
+                    old.wolves(), old.selectedDetails(), old.abilities(), old.homeReadyCount(), old.focusAvailable(), old.aimedTargetName(), Component.empty());
             session.lastSnapshot = cached;
             PacketDistributor.sendToPlayer(player, cached);
             return;
@@ -225,7 +225,7 @@ public final class StaffMenuServer {
         session.lastRefreshTick = level.getGameTime();
         StaffMenuSnapshot snapshot = new StaffMenuSnapshot(opening, session.token, session.dimension,
                 ++session.revision, request, session.page, wolves.size(), session.selected, rows,
-                selected == null ? null : row(player, selected), abilities, focus,
+                selected == null ? null : row(player, selected), abilities, (int) wolves.stream().filter(wolf -> wolf.hasStaffHomeHere() && !wolf.isNoAi()).count(), focus,
                 aimed == null ? Component.empty() : boundedName(aimed.getDisplayName()), feedback);
         session.lastSnapshot = snapshot;
         PacketDistributor.sendToPlayer(player, snapshot);
@@ -235,7 +235,7 @@ public final class StaffMenuServer {
         return new StaffMenuSnapshot.WolfRow(wolf.getUUID(), BuiltInRegistries.ENTITY_TYPE.getKey(wolf.getType()),
                 boundedName(wolf.getDisplayName()), Math.max(0, wolf.getHealth()), Math.max(0, wolf.getMaxHealth()),
                 player.distanceTo(wolf), wolf.hasWolfStaffCommand() ? wolf.getWolfStaffCommandMode().serializedName() : "automatic",
-                wolf.isOrderedToSit() || wolf.isInSittingPose(), wolf.isBaby(), wolf.isWolfStaffRecallActive());
+                wolf.isOrderedToSit() || wolf.isInSittingPose(), wolf.isBaby(), wolf.isWolfStaffRecallActive(), wolf.hasStaffHomeHere() && !wolf.isNoAi());
     }
 
     private static Component boundedName(Component name) {

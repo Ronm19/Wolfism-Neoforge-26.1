@@ -15,7 +15,7 @@ import org.jspecify.annotations.Nullable;
 public record StaffMenuSnapshot(boolean opening, UUID session, Identifier dimension, int revision,
         int acknowledgedRequest, int page, int totalWolves, @Nullable UUID selectedWolf,
         List<WolfRow> wolves, @Nullable WolfRow selectedDetails, List<AbilityRow> abilities,
-        boolean focusAvailable, Component aimedTargetName, Component feedback) implements CustomPacketPayload {
+        int homeReadyCount, boolean focusAvailable, Component aimedTargetName, Component feedback) implements CustomPacketPayload {
     public static final int PAGE_SIZE = 64;
     public static final int MAX_ABILITIES = 16;
     public static final Type<StaffMenuSnapshot> TYPE = new Type<>(Identifier.fromNamespaceAndPath("wolfism", "staff_snapshot"));
@@ -23,10 +23,10 @@ public record StaffMenuSnapshot(boolean opening, UUID session, Identifier dimens
             StreamCodec.ofMember(StaffMenuSnapshot::write, StaffMenuSnapshot::read);
 
     public record WolfRow(UUID uuid, Identifier species, Component name, float health, float maxHealth,
-            float distance, String order, boolean sitting, boolean baby, boolean recalling) {
+            float distance, String order, boolean sitting, boolean baby, boolean recalling, boolean homeHere) {
         public WolfRow {
             if (uuid == null || species == null || !finite(health) || !finite(maxHealth) || !finite(distance)
-                    || order == null || !List.of("automatic", "follow", "sit", "guard", "attack").contains(order)) {
+                    || order == null || !List.of("automatic", "follow", "sit", "guard", "attack", "return_home", "wander", "patrol").contains(order)) {
                 throw new IllegalArgumentException("Invalid Staff wolf row");
             }
             text(name, 256);
@@ -43,7 +43,7 @@ public record StaffMenuSnapshot(boolean opening, UUID session, Identifier dimens
     }
     public StaffMenuSnapshot {
         if (session == null || dimension == null || revision < 0 || acknowledgedRequest < 0
-                || page < 0 || totalWolves < 0 || wolves == null || wolves.size() > PAGE_SIZE
+                || page < 0 || totalWolves < 0 || homeReadyCount < 0 || homeReadyCount > totalWolves || wolves == null || wolves.size() > PAGE_SIZE
                 || abilities == null || abilities.size() > MAX_ABILITIES
                 || selectedDetails != null && !selectedDetails.uuid().equals(selectedWolf)) {
             throw new IllegalArgumentException("Invalid Staff snapshot");
@@ -62,11 +62,11 @@ public record StaffMenuSnapshot(boolean opening, UUID session, Identifier dimens
     private static void row(RegistryFriendlyByteBuf b, WolfRow r) {
         b.writeUUID(r.uuid()); b.writeIdentifier(r.species()); component(b, r.name());
         b.writeFloat(r.health()); b.writeFloat(r.maxHealth()); b.writeFloat(r.distance()); b.writeUtf(r.order(), 16);
-        b.writeBoolean(r.sitting()); b.writeBoolean(r.baby()); b.writeBoolean(r.recalling());
+        b.writeBoolean(r.sitting()); b.writeBoolean(r.baby()); b.writeBoolean(r.recalling()); b.writeBoolean(r.homeHere());
     }
     private static WolfRow row(RegistryFriendlyByteBuf b) {
         return new WolfRow(b.readUUID(), b.readIdentifier(), component(b), b.readFloat(), b.readFloat(), b.readFloat(),
-                b.readUtf(16), b.readBoolean(), b.readBoolean(), b.readBoolean());
+                b.readUtf(16), b.readBoolean(), b.readBoolean(), b.readBoolean(), b.readBoolean());
     }
     private void write(RegistryFriendlyByteBuf b) {
         b.writeBoolean(opening); b.writeUUID(session); b.writeIdentifier(dimension); b.writeVarInt(revision);
@@ -78,7 +78,7 @@ public record StaffMenuSnapshot(boolean opening, UUID session, Identifier dimens
             b.writeUtf(a.id(), 64); component(b, a.title()); component(b, a.description()); b.writeBoolean(a.enabled());
             component(b, a.reason()); b.writeVarInt(a.cooldownTicks());
         }
-        b.writeBoolean(focusAvailable); component(b, aimedTargetName); component(b, feedback);
+        b.writeVarInt(homeReadyCount); b.writeBoolean(focusAvailable); component(b, aimedTargetName); component(b, feedback);
     }
     private static StaffMenuSnapshot read(RegistryFriendlyByteBuf b) {
         boolean opening = b.readBoolean(); UUID session = b.readUUID(); Identifier dimension = b.readIdentifier();
@@ -92,7 +92,7 @@ public record StaffMenuSnapshot(boolean opening, UUID session, Identifier dimens
         for (int i = 0; i < count; i++) abilities.add(new AbilityRow(b.readUtf(64), component(b), component(b),
                 b.readBoolean(), component(b), b.readVarInt()));
         return new StaffMenuSnapshot(opening, session, dimension, revision, ack, page, total, selected,
-                wolves, details, abilities, b.readBoolean(), component(b), component(b));
+                wolves, details, abilities, b.readVarInt(), b.readBoolean(), component(b), component(b));
     }
     @Override public Type<StaffMenuSnapshot> type() { return TYPE; }
 }

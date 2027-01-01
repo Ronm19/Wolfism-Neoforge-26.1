@@ -605,6 +605,20 @@ public final class RavenWolf extends AbstractWolfismWolf {
             if (isRavenFlying()) finishFlight();
             return;
         }
+        if (this.controlsStaffTerritoryMovement()) {
+            ownerFlight = false;
+            clearTheftTarget(); // Keep collected loot; delivery resumes after Follow/Recall.
+            this.getBrain().eraseMemory(ModMemoryModuleTypes.RAVEN_OBSERVED_THREAT.get());
+            eyeOfRavenTicks = 0;
+            ravensRageTicks = 0;
+            Vec3 point = this.staffTerritoryDestination();
+            if (point == null) {
+                if (isRavenFlying()) { requestNormalLanding(); tickNormalLanding(); }
+            } else if (isRavenFlying() || !this.groundNavigation.isInProgress()) {
+                requestFlightTo(point.add(0, 1.0D, 0));
+            }
+            return;
+        }
         if (landingRequested || flightLanding) {
             tickNormalLanding();
             if (isRavenFlying()) return;
@@ -893,6 +907,13 @@ public final class RavenWolf extends AbstractWolfismWolf {
         return !hasFlightMoveTarget || moveTargetPoint.distanceToSqr(this.position()) < 1.0D;
     }
 
+    @Override
+    protected boolean moveToStaffTerritoryWaypoint(Vec3 point, double speed) {
+        if (!isRavenFlying() && this.groundNavigation.moveTo(point.x, point.y, point.z, speed)) return true;
+        requestFlightTo(point.add(0, 1.0D, 0));
+        return isRavenFlying() || this.groundNavigation.isInProgress();
+    }
+
     private void requestFlightTo(Vec3 destination) {
         if (isRavenSitCommandActive() || this.isPassenger() || this.isNoAi()
                 || !Double.isFinite(destination.x) || !Double.isFinite(destination.y)
@@ -1012,7 +1033,7 @@ public final class RavenWolf extends AbstractWolfismWolf {
     }
 
     private boolean canFollowOwner() {
-        return this.isTame() && !isRavenSitCommandActive() && !this.isPassenger()
+        return this.isTame() && !this.hasStaffTerritoryOrder() && !isRavenSitCommandActive() && !this.isPassenger()
                 && !this.isLeashed() && this.getTarget() == null && theftTargetPos == null
                 && carriedLoot.isEmpty() && !isRavensRageActive() && !isEyeOfRavenActive()
                 && !this.hasFamilyDefenseEmergency()

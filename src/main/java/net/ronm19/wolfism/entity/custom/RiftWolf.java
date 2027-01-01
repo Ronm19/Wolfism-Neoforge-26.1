@@ -1193,7 +1193,7 @@ public final class RiftWolf extends AbstractWolfismWolf {
      * system can call this method explicitly without rewriting the portal core.</p>
      */
     public boolean tryOpenPassageToOwner(ServerLevel level) {
-        if (this.riftPassageCooldownTicks > 0
+        if (this.hasStaffTerritoryOrder() || this.riftPassageCooldownTicks > 0
                 || this.activeRiftPassageTicks > 0
                 || !this.isTame()
                 || this.getTarget() != null
@@ -1867,6 +1867,7 @@ public final class RiftWolf extends AbstractWolfismWolf {
         @Override
         public boolean canUse() {
             if (!this.wolf.isTame()
+                    || this.wolf.hasStaffTerritoryOrder()
                     || this.wolf.isOrderedToSit()
                     || this.wolf.isInSittingPose()
                     || this.wolf.hasActiveRiftPassage()
@@ -1897,6 +1898,7 @@ public final class RiftWolf extends AbstractWolfismWolf {
         @Override
         public boolean canContinueToUse() {
             return this.owner != null
+                    && !this.wolf.hasStaffTerritoryOrder()
                     && this.owner.isAlive()
                     && this.owner.level()
                     == this.wolf.level()

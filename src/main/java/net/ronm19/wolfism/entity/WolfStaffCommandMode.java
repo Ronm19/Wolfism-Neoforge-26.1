@@ -7,7 +7,10 @@ public enum WolfStaffCommandMode {
     FOLLOW("follow"),
     SIT("sit"),
     GUARD("guard"),
-    ATTACK("attack");
+    ATTACK("attack"),
+    RETURN_HOME("return_home"),
+    WANDER("wander"),
+    PATROL("patrol");
 
     private final String serializedName;
 
@@ -25,6 +28,7 @@ public enum WolfStaffCommandMode {
             case SIT -> GUARD;
             case GUARD -> ATTACK;
             case ATTACK -> FOLLOW;
+            case RETURN_HOME, WANDER, PATROL -> FOLLOW;
         };
     }
 

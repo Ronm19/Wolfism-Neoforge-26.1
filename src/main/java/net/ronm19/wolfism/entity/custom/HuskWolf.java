@@ -217,6 +217,7 @@ public final class HuskWolf extends AbstractWolfismWolf {
         this.sendRing(level, this.position(), 6.0D, 44, sand, 0.50D);
 
         for (LivingEntity target : hostiles) {
+            if (!this.isValidHuskCombatTarget(target)) continue;
             target.addEffect(new MobEffectInstance(
                     MobEffects.BLINDNESS,
                     SANDSTORM_BLINDNESS_TICKS,
@@ -354,15 +355,26 @@ public final class HuskWolf extends AbstractWolfismWolf {
     public boolean isValidHuskCombatTarget(LivingEntity target) {
         if (target == null
                 || !target.isAlive()
+                || target.level() != this.level() || !target.canBeSeenAsEnemy()
                 || !this.canParticipateInWolfismCombat()
                 || !this.canAttack(target)
                 || this.isAlliedTo(target)
-                || this.isHuskFamilyMember(target)) {
+                || this.isHuskFamilyMember(target)
+                || this.isWolfismFamily(target)
+                || target instanceof net.minecraft.world.entity.animal.wolf.Wolf wolf && wolf.isTame()
+                || target instanceof net.minecraft.world.entity.TamableAnimal pet
+                    && this.getOwner() != null && pet.isOwnedBy(this.getOwner())) {
             return false;
         }
 
+        // A nearby neutral living entity is not a hostile. A player or neutral
+        // mob must be actively targeting us or have hurt us recently.
+        boolean hostile = target instanceof net.minecraft.world.entity.monster.Enemy
+                || target instanceof net.minecraft.world.entity.Mob mob && mob.getTarget() == this
+                || target == this.getLastHurtByMob() && this.tickCount - this.getLastHurtByMobTimestamp() <= 100
+                || target == this.getFamilyDefenseTarget() && this.hasFamilyDefenseEmergency();
         LivingEntity owner = this.getOwner();
-        return !this.isTame() || owner == null || this.wantsToAttack(target, owner);
+        return hostile && (!this.isTame() || owner == null || this.wantsToAttack(target, owner));
     }
 
     public void alertPackToThreat(LivingEntity threat) {

@@ -618,6 +618,15 @@ public final class AngelWolf extends AbstractWolfismWolf implements FlyingAnimal
      * Movement intent comes from Brain memories. The Phantom-derived motor owns
      * the actual 3-D movement, so the Brain and physical flight have distinct jobs.
      */
+    @Override
+    protected boolean moveToStaffTerritoryWaypoint(Vec3 point, double speed) {
+        if (!this.isAngelFlying() && this.groundNavigation.moveTo(point.x, point.y, point.z, speed)) return true;
+        if (this.isBaby()) return false;
+        this.enterAngelFlight();
+        this.setFlightMoveTarget(point.add(0, 0.5D, 0), ANGEL_OWNER_FLIGHT_SPEED);
+        return true;
+    }
+
     private void tickBrainFlight() {
         if (this.isOrderedToSit() || this.isInSittingPose()) {
             if (this.isAngelFlying()) {
@@ -643,6 +652,25 @@ public final class AngelWolf extends AbstractWolfismWolf implements FlyingAnimal
                     this.leaveAngelFlight();
                 }
             }
+            return;
+        }
+
+        if (this.hasStaffTerritoryOrder()) {
+            if (this.controlsStaffTerritoryMovement()) {
+                Vec3 point = this.staffTerritoryDestination();
+                if (point != null && (this.isAngelFlying() || !this.groundNavigation.isInProgress())) {
+                    this.enterAngelFlight();
+                    this.setFlightMoveTarget(point.add(0, 0.5D, 0), ANGEL_OWNER_FLIGHT_SPEED);
+                } else if (point == null && this.isAngelFlying()) {
+                    if (this.onGround()) this.leaveAngelFlight();
+                    else {
+                        this.flightLanding = true;
+                        this.setNoGravity(false);
+                        this.setFlightMoveTarget(this.position().add(0, -1, 0), ANGEL_LANDING_FLIGHT_SPEED);
+                    }
+                }
+            }
+            // Never switch to owner follow or out-of-territory support flight.
             return;
         }
 
